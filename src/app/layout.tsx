@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description:
     "Clear answers from published studies, with every claim traced to its source and independently verified.",
 };
-export const viewport: Viewport = { themeColor: "#e6e6ea" };
+export const viewport: Viewport = { themeColor: "#1b1b1e" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

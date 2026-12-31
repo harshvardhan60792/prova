@@ -3,12 +3,12 @@
    Verified (green) is only for checks that passed. Nothing else is coloured.
    The 3D scene reads these same values, so this is the one place to change a colour. */
 :root {
-  --ground: #e6e6ea;
-  --on: #1d1d1f;
+  --ground: #1b1b1e;
+  --on: #f5f5f7;
   --sheet: #ffffff;
   --ink: #1d1d1f;
-  --evidence: #ffd97a;
-  --reject: #ff9184;
+  --evidence: #f6cb6a;
+  --reject: #ff8a7d;
   --verified: #1c7c54;
 
   /* Quiet steps of the neutrals above */
@@ -16,24 +16,25 @@
   --quiet: #f0f0f3;
   --hair: #dcdce1;
   --reject-deep: #c93a2b;
-  --alert: #b3261e;
-  --shade: #2a2a35;
-  --act: #1d1d1f;
-  --act-on: #ffffff;
-  --track: #1d1d1f14;
-  --thumb: #ffffff;
-  --machine: #2b2b2f;
-  --machine-top: #45454b;
+  --alert: #ffb4ab;
+  --shade: #000;
+  --act: #f5f5f7;
+  --act-on: #1d1d1f;
+  --track: #ffffff1a;
+  --thumb: #ffffff33;
+  --machine: #3a3a40;
+  --machine-top: #55555c;
 
   /* Glass */
-  --pane: linear-gradient(160deg, #ffffffb8, #ffffff70 45%, #ffffff94);
-  --pane-light: 1.06;
-  --rim: #ffffff;
-  --rim-soft: #ffffff8c;
+  --pane: linear-gradient(160deg,#ffffff24,#ffffff0d 45%,#ffffff17);
+  --pane-light: .42;
+  --rim: #ffffff52;
+  --rim-soft: #ffffff1c;
   --glide: cubic-bezier(.22, .8, .24, 1);
   --edge: clamp(18px, 5vw, 80px);
-  color-scheme: light;
+  color-scheme: dark;
 }
+.sheet, .leaf, .play { color-scheme: light; }
 * { box-sizing: border-box; }
 html { background: var(--ground); }
 body { margin: 0; color: var(--on); font: 400 17px/1.5 var(--font-ui), system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
