@@ -4,6 +4,7 @@ import { cosine, embed } from "../src/lib/embed";
 import { bm25, retrieve } from "../src/lib/retrieve";
 import { quoteExists, settleVerdict } from "../src/lib/agents";
 import { dedupe, parseArxiv, parseEuropePmc } from "../src/lib/papers";
+import { bibtex, plainCitation } from "../src/lib/cite";
 import type { Paper, Passage } from "../src/lib/types";
 
 const paper = (id: string, title: string, abstract: string): Paper => ({
@@ -71,6 +72,38 @@ describe("checker rules", () => {
   });
 });
 
+describe("own PDFs", () => {
+  it("always reads the PDF, takes several passages from it, and copes with a long one", async () => {
+    const long = Array.from({ length: 300 }, (_, i) => `Filler sentence number ${i} about gardens.`).join(" ") + " Turbine blades crack after icing. Icing adds weight to turbine blades. Heated blades shed ice.";
+    const pdf: Paper = { ...paper("pdf:x", "notes", long), source: "Your PDF" };
+    const fake = async (t: string[]) => t.map((x) => [x.includes("blade") ? 1 : 0, 1]);
+    const { passages, chunkCount } = await retrieve([{ id: "Q1", question: "Why do turbine blades crack?", keywords: "turbine blades icing" }], [pdf], fake, 4);
+    expect(chunkCount).toBeGreaterThan(100);
+    expect(passages.length).toBe(4);
+    expect(passages[0].text).toContain("blades");
+  });
+});
+
+describe("own PDF next to published papers", () => {
+  it("keeps a passage from the PDF for every question, even when papers score higher", async () => {
+    const pdf: Paper = { ...paper("pdf:y", "notes", "Gardens need water. Roses bloom in June. Tulips bloom in April. Lilies bloom in July. Soil matters."), source: "Your PDF" };
+    const others = Array.from({ length: 6 }, (_, i) => paper(`o${i}`, `blade ${i}`, `Turbine blade number ${i} has ice.`));
+    const fake = async (t: string[]) => t.map((x) => [/blade/i.test(x) ? 1 : 0, 0.1]);
+    const { passages } = await retrieve([{ id: "Q1", question: "Do blades ice?", keywords: "blade ice" }], [...others, pdf], fake, 4);
+    expect(passages.some((p) => p.paperId === "pdf:y")).toBe(true);
+    expect(passages.length).toBe(4);
+  });
+});
+
+describe("citations", () => {
+  it("makes usable BibTeX and plain text", () => {
+    const p = { ...paper("a", "Sleep & memory: 50% better", ""), authors: ["Shin JD", "Jadhav SP"] };
+    expect(bibtex(p)).toContain("Sleep \\& memory: 50\\% better");
+    expect(bibtex(p)).toMatch(/^@misc\{[a-z]+2020sleep,/);
+    expect(plainCitation(p)).toContain("Shin JD, Jadhav SP. (2020).");
+  });
+});
+
 describe("paper parsing", () => {
   it("reads arXiv XML with one or many authors", () => {
     const abs = "Long abstract. ".repeat(20);
@@ -79,7 +112,7 @@ describe("paper parsing", () => {
     expect(parseArxiv("<feed></feed>")).toEqual([]);
   });
   it("reads Europe PMC JSON and strips markup", () => {
-    const r = parseEuropePmc({ resultList: { result: [{ id: "1", source: "MED", title: "<i>T</i>.", authorString: "A B, C D.", pubYear: "2020", abstractText: `<h4>Aim</h4>${"word ".repeat(60)}` }] } });
+    const r = parseEuropePmc({ resultList: { result: [{ id: "1", source: "MED", title: "&lt;i&gt;T&lt;/i&gt;.", authorString: "A B, C D.", pubYear: "2020", abstractText: `<h4>Aim</h4>${"word ".repeat(60)}` }] } });
     expect(r[0]).toMatchObject({ title: "T", authors: ["A B", "C D"] });
     expect(r[0].abstract).not.toContain("<");
     expect(parseEuropePmc({})).toEqual([]);

@@ -4,6 +4,15 @@ Ask a question. Four AI agents find real research papers, write a short report f
 
 AI models often state false things confidently. Paper Trail limits the model to passages it has just looked up, makes it name a source for each claim, and has a second model check the first.
 
+## What you can do
+
+- **Ask a question** and get a short answer first, then a report with a source for every claim.
+- **Check a claim** you heard. It looks for evidence for it and against it.
+- **Add your own PDFs** (up to 3). Their text is read in the browser and searched with the published papers, or on its own.
+- **Ask follow-ups** about the same papers. Those answers are checked too.
+- **Copy citations** as plain text or BibTeX, save the report as a PDF, or limit the search to the last five years.
+- **Come back later.** Finished reports are kept in your own browser.
+
 ## How it works
 
 ```mermaid
@@ -29,8 +38,13 @@ flowchart LR
 | Write | Writes claims from those passages only, each with passage ids | `src/lib/agents.ts` |
 | Check | A different model gives a verdict and copies out a quote | `src/lib/agents.ts` |
 | Fix | Weak claims are rewritten once and checked again | `src/lib/agents.ts` |
+| Follow up | Searches the same papers again for a new question, then writes and checks | `src/app/api/follow/route.ts` |
 
 Two rules do not depend on AI at all: a claim with no real passage id is rejected, and a "supported" verdict is downgraded if its quote does not appear in the source.
+
+## The 3D scene
+
+`src/scene/PaperWorld.ts` draws everything with three.js, in real time. There is no video. The whole scene depends on one number, `progress`, from 0 to 5. On the home page, scrolling sets it. During a real search the agents set it, and the sheets carry the titles of the papers that were actually found. It stops drawing when nothing moves, and visitors who ask for reduced motion get still pictures.
 
 ## Run it
 
@@ -50,13 +64,14 @@ Import the repository on [Vercel](https://vercel.com/new), add `GROQ_API_KEY` un
 
 ## Limits
 
-- It reads abstracts, not full papers.
+- It reads abstracts of published papers, not the full text. From your own PDFs it reads about the first 55,000 characters, and scanned PDFs do not work.
+- The text of an added PDF is sent to the server and to Groq, so do not add private files.
 - The Checker confirms that a claim matches its passage. It cannot judge whether the study was good.
 - The Checker is an AI and can be wrong, which is why every claim links to its paper.
 - The visitor limit is kept in one server's memory, so it slows misuse but does not fully stop it.
 
 ## Built with
 
-Next.js, Groq, and the [Universal Sentence Encoder](https://www.npmjs.com/package/@energetic-ai/embeddings) running on the server. Papers come from [arXiv](https://arxiv.org) and [Europe PMC](https://europepmc.org). The shredder, contour hills, split-flap board, hold button, liquid gauge and status marks are from [React Bits](https://reactbits.dev) (licence in `src/vendor/react-bits`), and the thinking animations are from [thinking-orbs](https://www.npmjs.com/package/thinking-orbs).
+Next.js, Groq, and the [Universal Sentence Encoder](https://www.npmjs.com/package/@energetic-ai/embeddings) running on the server. Papers come from [arXiv](https://arxiv.org) and [Europe PMC](https://europepmc.org). The 3D scene uses [three.js](https://threejs.org), PDFs are read with [PDF.js](https://mozilla.github.io/pdf.js/), and the report's shredder is from [React Bits](https://reactbits.dev) (licence in `src/vendor/react-bits`).
 
 Thank you to arXiv for use of its open access interoperability.

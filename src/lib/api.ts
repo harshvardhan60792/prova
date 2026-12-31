@@ -2,8 +2,9 @@ import { z } from "zod";
 import { AppError } from "./llm";
 
 /* Limits on what a visitor can send, so nobody can use our key as a free chatbot. */
-export const question = z.string().trim().min(8, "Write a slightly longer question.").max(300, "Keep the question under 300 characters.");
+export const question = z.string().trim().min(8, "Write a little more than that.").max(300, "Keep it under 300 characters.");
 export const subQuestion = z.object({ id: z.string().max(8), question: z.string().max(300), keywords: z.string().max(120) });
+export const mode = z.enum(["ask", "claim"]).default("ask");
 export const plan = z.array(subQuestion).min(1).max(3);
 export const paper = z.object({
   id: z.string().max(80),
@@ -11,8 +12,8 @@ export const paper = z.object({
   authors: z.array(z.string().max(200)).max(5000),
   year: z.string().max(4),
   url: z.string().max(300),
-  abstract: z.string().max(12_000),
-  source: z.enum(["arXiv", "Europe PMC"]),
+  abstract: z.string().max(60_000),
+  source: z.enum(["arXiv", "Europe PMC", "Your PDF"]),
 });
 export const passage = z.object({
   id: z.string().max(8),

@@ -21,13 +21,21 @@ export default function HowItWorks() {
         </ol>
         <p>Weak claims go back to the Writer once to be fixed and checked again. Claims with no support are shredded.</p>
 
+        <h2>More you can do</h2>
+        <ul>
+          <li><strong>Check a claim.</strong> Paste something you heard. It looks for evidence for it and against it.</li>
+          <li><strong>Add your own PDFs.</strong> Their text is read in your browser, then searched along with the published papers.</li>
+          <li><strong>Ask a follow-up.</strong> It searches the same papers again and checks the new answer too.</li>
+          <li><strong>Copy citations</strong> as plain text or BibTeX, or save the report as a PDF.</li>
+        </ul>
+
         <h2>Try the meaning search</h2>
         <p>This is the same model the Searcher uses. A higher number means closer in meaning, even when the words differ.</p>
         <Playground />
 
         <h2>What it cannot do</h2>
         <ul>
-          <li>It reads abstracts, not full papers, so it can miss details and limits.</li>
+          <li>It reads abstracts of published papers, not the full text, so it can miss details and limits.</li>
           <li>The Checker confirms that a claim matches its passage. It cannot tell whether the study itself was good.</li>
           <li>It reads a small set of papers for each question, not everything published.</li>
         </ul>

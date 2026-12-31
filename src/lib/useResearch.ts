@@ -1,13 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Check, Claim, Draft, Paper, Passage, Report, SubQuestion } from "./types";
+import type { Check, Claim, Draft, FollowUp, Mode, Paper, Passage, Report, SubQuestion } from "./types";
 
 export type Phase = "idle" | "plan" | "search" | "read" | "write" | "check" | "fix" | "done" | "error";
 
 export interface Research {
   phase: Phase;
   question: string;
+  mode: Mode;
+  createdAt: string;
+  followUps: FollowUp[];
+  following: boolean;
+  followError: string;
   plan: SubQuestion[];
   papers: Paper[];
   passages: Passage[];
@@ -17,14 +22,11 @@ export interface Research {
   revised: Record<string, string>;
   note: string;
   error: string;
-  /** Which agent was working when something failed. */
-  failedAt: Phase | null;
-  saved: boolean;
 }
 
 const EMPTY: Research = {
-  phase: "idle", question: "", plan: [], papers: [], passages: [], chunkCount: 0, draft: null,
-  checks: {}, revised: {}, note: "", error: "", failedAt: null, saved: false,
+  phase: "idle", question: "", mode: "ask", createdAt: "", followUps: [], following: false, followError: "", plan: [], papers: [], passages: [], chunkCount: 0, draft: null,
+  checks: {}, revised: {}, note: "", error: "",
 };
 
 async function call<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
@@ -48,18 +50,37 @@ const wait = (ms: number, signal: AbortSignal) =>
     }, { once: true });
   });
 
-export const allClaims = (draft: Draft | null): Claim[] => draft?.sections.flatMap((s) => s.claims) ?? [];
+export const allClaims = (draft: Draft | null): Claim[] => (draft ? [draft.answer, ...draft.sections.flatMap((s) => s.claims)] : []);
 
-export function useResearch() {
+/** What a visitor asked for on the home page. */
+export interface Request { question: string; mode: Mode; pdfs: Paper[]; search: boolean; recent: boolean }
+
+const strip = (papers: Paper[]) => papers.map((p) => ({ ...p, abstract: "" }));
+
+const toReport = (s: Research): Report => ({
+  question: s.question, mode: s.mode, createdAt: s.createdAt, plan: s.plan, papers: s.papers, passages: s.passages,
+  draft: s.draft!, checks: Object.values(s.checks), revised: s.revised, followUps: s.followUps,
+});
+
+export function useResearch(onSave: (r: Report) => void) {
   const [state, setState] = useState<Research>(EMPTY);
+  const save = useRef(onSave);
+  useEffect(() => { save.current = onSave; }, [onSave]);
   const job = useRef<AbortController | null>(null);
   useEffect(() => () => job.current?.abort(), []);
 
-  const begin = useCallback((question: string, saved: boolean) => {
+  // Save when a report finishes and after each follow-up.
+  const { phase, followUps } = state;
+  useEffect(() => {
+    if (phase === "done") save.current(toReport(state));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, followUps]);
+
+  const begin = useCallback((req: Request) => {
     job.current?.abort();
     const ctrl = new AbortController();
     job.current = ctrl;
-    setState({ ...EMPTY, question, saved, phase: "plan" });
+    setState({ ...EMPTY, question: req.question, mode: req.mode, createdAt: new Date().toISOString(), phase: "plan" });
     const set = (patch: Partial<Research>) => {
       if (!ctrl.signal.aborted) setState((s) => ({ ...s, ...patch }));
     };
@@ -72,26 +93,31 @@ export function useResearch() {
     for (const c of list) {
       shown[c.claimId] = c;
       set({ checks: { ...shown } });
-      await wait(c.verdict === "unsupported" ? 3400 : 550, signal);
+      await wait(c.verdict === "unsupported" ? 3200 : 420, signal);
     }
     return shown;
   };
 
-  const start = useCallback(async (question: string) => {
-    const { signal, set } = begin(question, false);
+  const start = useCallback(async (req: Request) => {
+    const { signal, set } = begin(req);
+    const { question, mode, pdfs, recent } = req;
+    const searching = req.search || !pdfs.length;
     try {
-      const { plan } = await call<{ plan: SubQuestion[] }>("plan", { question }, signal);
+      const { plan } = await call<{ plan: SubQuestion[] }>("plan", { question, mode }, signal);
       if (!plan.length) {
-        set({ phase: "error", failedAt: "plan", error: "That is not something research papers can answer. Try a question about how or why something works." });
+        set({ phase: "error", error: "That is not something research papers can answer. Try a question about how or why something works." });
         return;
       }
-      set({ plan, phase: "search" });
+      set({ plan, phase: searching ? "search" : "read", papers: searching ? [] : pdfs });
 
-      const { papers, problems } = await call<{ papers: Paper[]; problems: string[] }>("search", { plan }, signal);
+      const { papers: foundPapers, problems } = searching
+        ? await call<{ papers: Paper[]; problems: string[] }>("search", { plan, recent }, signal)
+        : { papers: [], problems: [] };
+      const papers = [...pdfs, ...foundPapers];
       if (!papers.length) {
         set({
-          phase: "error", failedAt: "search",
-          error: problems.length ? `${problems.join(" and ")} did not answer. Try again in a minute.` : "No papers matched. Try more common words.",
+          phase: "error",
+          error: problems.length ? `${problems.join(" and ")} did not answer. Try again in a minute.` : `No papers matched. Try more common words${recent ? ", or include older papers" : ""}.`,
         });
         return;
       }
@@ -99,13 +125,16 @@ export function useResearch() {
 
       const [found] = await Promise.all([
         call<{ passages: Passage[]; chunkCount: number }>("retrieve", { plan, papers }, signal),
-        wait(2600, signal), // long enough to read the board
+        wait(2400, signal), // long enough for the papers to line up
       ]);
       if (!found.passages.length) throw new Error("The papers had no text we could use. Try another question.");
       set({ ...found, phase: "write" });
 
-      const { draft } = await call<{ draft: Draft }>("write", { question, plan, papers, passages: found.passages }, signal);
-      if (!allClaims(draft).length) throw new Error("The Writer found nothing to say from these papers. Try another question.");
+      const [{ draft }] = await Promise.all([
+        call<{ draft: Draft }>("write", { question, mode, plan, papers: strip(papers), passages: found.passages }, signal),
+        wait(2600, signal),
+      ]);
+      if (!draft.sections.length) throw new Error("The Writer found nothing to say from these papers. Try another question.");
       set({ draft, phase: "check" });
 
       const first = await call<{ checks: Check[] }>("check", { claims: allClaims(draft), passages: found.passages }, signal);
@@ -123,6 +152,7 @@ export function useResearch() {
         const text = new Map(claims.map((c) => [c.id, c.text]));
         const fixed: Draft = {
           ...draft,
+          answer: { ...draft.answer, text: text.get(draft.answer.id) ?? draft.answer.text },
           sections: draft.sections.map((s) => ({ ...s, claims: s.claims.map((c) => ({ ...c, text: text.get(c.id) ?? c.text })) })),
         };
         const revised = Object.fromEntries(
@@ -135,34 +165,32 @@ export function useResearch() {
     } catch (e) {
       if (signal.aborted) return;
       const message = e instanceof TypeError ? "No connection to the server. Check your internet and try again." : (e as Error).message;
-      setState((s) => ({ ...s, phase: "error", failedAt: s.phase, error: message }));
+      set({ phase: "error", error: message });
     }
   }, [begin]);
 
-  /** Plays back a report that was made earlier. Uses no AI and no internet search. */
-  const replay = useCallback(async (r: Report) => {
-    const { signal, set } = begin(r.question, true);
+  /** Opens a report that was saved earlier. */
+  const open = useCallback((r: Report) => {
+    job.current?.abort();
+    setState({ ...EMPTY, ...r, checks: Object.fromEntries(r.checks.map((c) => [c.claimId, c])), phase: "done" });
+  }, []);
+
+  const follow = useCallback(async (question: string) => {
+    const ctrl = new AbortController();
+    job.current = ctrl;
+    setState((s) => ({ ...s, following: true, followError: "" }));
     try {
-      await wait(900, signal);
-      set({ plan: r.plan, phase: "search" });
-      await wait(700, signal);
-      set({ papers: r.papers, phase: "read" });
-      await wait(3200, signal);
-      set({ passages: r.passages, phase: "write" });
-      await wait(2200, signal);
-      set({ draft: r.draft, phase: "check", revised: r.revised });
-      await wait(700, signal);
-      await reveal(r.checks, set, signal, {});
-      set({ phase: "done" });
-    } catch {
-      /* stopped by the visitor */
+      const answer = await call<FollowUp>("follow", { topic: state.question, question, papers: state.papers }, ctrl.signal);
+      setState((s) => ({ ...s, following: false, followUps: [...s.followUps, answer] }));
+    } catch (e) {
+      if (!ctrl.signal.aborted) setState((s) => ({ ...s, following: false, followError: (e as Error).message }));
     }
-  }, [begin]);
+  }, [state.question, state.papers]);
 
   const reset = useCallback(() => {
     job.current?.abort();
     setState(EMPTY);
   }, []);
 
-  return { state, start, replay, reset };
+  return { state, start, open, follow, reset };
 }

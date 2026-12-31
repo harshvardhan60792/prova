@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description:
     "Four AI agents read real research, write a short report, then shred every claim the papers do not back.",
 };
-export const viewport: Viewport = { themeColor: "#dfe6f3" };
+export const viewport: Viewport = { themeColor: "#2337c6" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

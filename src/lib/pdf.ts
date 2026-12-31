@@ -30,6 +30,7 @@ export async function savePdf(
   const paperOf = new Map(passages.map((p) => [p.id, p.paperId]));
   put(draft.title, 20, { bold: true, gap: 4 });
   put(question, 11, { color: "#55608a", gap: 14 });
+  if (checks[draft.answer.id]?.verdict !== "unsupported") put(draft.answer.text, 13, { bold: true, gap: 14 });
   for (const s of draft.sections) {
     const kept = s.claims.filter((c) => checks[c.id]?.verdict !== "unsupported");
     if (!kept.length) continue;
@@ -43,7 +44,7 @@ export async function savePdf(
   put("Papers", 14, { bold: true, gap: 4 });
   for (const [id, n] of cite) {
     const p = papers.find((x) => x.id === id);
-    if (p) put(`${n}. ${p.authors.slice(0, 3).join(", ")}${p.authors.length > 3 ? " and others" : ""} (${p.year}). ${p.title}. ${p.url}`, 9.5, { gap: 4, url: p.url });
+    if (p) put(`${n}. ${p.authors.slice(0, 3).join(", ")}${p.authors.length > 3 ? " and others" : ""} (${p.year || "no date"}). ${p.title}. ${p.url}`, 9.5, { gap: 4, url: p.url || undefined });
   }
   y += 8;
   put("Made by Paper Trail from paper abstracts and checked by AI. Read the papers before relying on this.", 9, { color: "#55608a" });

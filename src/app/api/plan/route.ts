@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { runPlanner } from "@/lib/agents";
-import { handler, question } from "@/lib/api";
+import { handler, mode, question } from "@/lib/api";
 
 export const maxDuration = 120;
-export const POST = handler(z.object({ question }), async (b) => ({ plan: await runPlanner(b.question) }));
+export const POST = handler(z.object({ question, mode }), async (b) => ({ plan: await runPlanner(b.question, b.mode) }));

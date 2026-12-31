@@ -50,7 +50,7 @@ async function research(question: string): Promise<Timed> {
   if (!papers.length) throw new Error(`no papers (${problems.join(", ") || "none matched"})`);
   const { passages } = await retrieve(plan, papers, embed);
   let draft = await runWriter(question, plan, papers, passages);
-  const claims = draft.sections.flatMap((s) => s.claims);
+  const claims = [draft.answer, ...draft.sections.flatMap((s) => s.claims)];
   const firstChecks = await runChecker(claims, passages);
   let checks = firstChecks;
   const revised: Record<string, string> = {};
@@ -61,12 +61,12 @@ async function research(question: string): Promise<Timed> {
     const again = new Map((await runChecker(fixed, passages)).map((c) => [c.claimId, c]));
     const text = new Map(fixed.map((c) => [c.id, c.text]));
     for (const c of fixed) if (c.text !== byId.get(c.id)!.text) revised[c.id] = byId.get(c.id)!.text;
-    draft = { ...draft, sections: draft.sections.map((s) => ({ ...s, claims: s.claims.map((c) => ({ ...c, text: text.get(c.id) ?? c.text })) })) };
+    draft = { ...draft, answer: fixed.find((c) => c.id === draft.answer.id) ?? draft.answer, sections: draft.sections.map((s) => ({ ...s, claims: s.claims.map((c) => ({ ...c, text: text.get(c.id) ?? c.text })) })) };
     checks = firstChecks.map((c) => again.get(c.claimId) ?? c);
   }
   const used = new Set(passages.map((p) => p.paperId));
   return {
-    question, createdAt: new Date().toISOString(), plan, passages, draft, checks, revised, firstChecks,
+    mode: "ask", followUps: [], question, createdAt: new Date().toISOString(), plan, passages, draft, checks, revised, firstChecks,
     papers: papers.filter((p) => used.has(p.id)),
     seconds: Math.round((Date.now() - t0) / 1000),
   };

@@ -2,6 +2,9 @@ import { chunkText } from "./chunk";
 import { cosine } from "./embed";
 import type { Paper, Passage, SubQuestion } from "./types";
 
+/** Most chunks we turn into embeddings for one question. */
+const MAX_EMBEDDED = 60;
+
 const STOP = new Set(
   "a an and are as at be been but by can did do does for from had has have how in into is it its more most of on or our such than that the their them then there these they this to was we were what when which while who why will with would".split(" "),
 );
@@ -58,7 +61,8 @@ function shortlist(plan: SubQuestion[], questions: number[][], papers: Paper[], 
     const order = fuse(titles.map((t) => cosine(questions[qi], t)), bm25(`${q.question} ${q.keywords}`, texts));
     order.slice(0, perQuestion).forEach(({ i }) => keep.add(i));
   });
-  return papers.filter((_, i) => keep.has(i));
+  // A PDF the visitor added is always read.
+  return papers.filter((p, i) => keep.has(i) || p.source === "Your PDF");
 }
 
 /**
@@ -78,10 +82,18 @@ export async function retrieve(
   const questions = first.slice(0, plan.length);
   const best = shortlist(plan, questions, papers, first.slice(plan.length), perQuestion);
 
-  const chunks = best.flatMap((p) =>
+  let chunks = best.flatMap((p) =>
     chunkText(p.abstract).map((text, i) => ({ id: `${p.id}#${i}`, paperId: p.id, title: p.title, text })),
   );
   if (!chunks.length) return { passages: [], chunkCount: 0 };
+  const chunkCount = chunks.length;
+  // A long PDF can hold hundreds of chunks. Keep the best keyword matches so embedding stays quick.
+  if (chunks.length > MAX_EMBEDDED) {
+    const words = bm25(plan.map((q) => `${q.question} ${q.keywords}`).join(" "), chunks.map((c) => c.text));
+    const keep = new Set(words.map((s, i) => ({ s, i })).sort((a, b) => b.s - a.s).slice(0, MAX_EMBEDDED).map((x) => x.i));
+    chunks = chunks.filter((_, i) => keep.has(i));
+  }
+  const ownPdf = new Set(best.filter((p) => p.source === "Your PDF").map((p) => p.id));
 
   // The title goes in front so a chunk saying "it improved recall" keeps its context.
   const searchable = chunks.map((c) => `${c.title}. ${c.text}`);
@@ -97,12 +109,16 @@ export async function retrieve(
 
     const perPaper = new Map<string, number>();
     let taken = 0;
-    for (const { i } of fused) {
+    // If you added a PDF, its best passage goes first so it always gets a say.
+    const own = fused.find(({ i }) => ownPdf.has(chunks[i].paperId) && !used.has(chunks[i].id));
+    const order = own ? [own, ...fused.filter((f) => f !== own)] : fused;
+    for (const { i } of order) {
       const c = chunks[i];
       if (taken === perQuestion) break;
       const fromPaper = perPaper.get(c.paperId) ?? 0;
       // At most one passage per paper per question, so the report draws on several papers.
-      if (used.has(c.id) || fromPaper >= 1) continue;
+      // Your own PDFs are exempt, since you asked for them.
+      if (used.has(c.id) || fromPaper >= (ownPdf.has(c.paperId) ? perQuestion : 1)) continue;
       used.add(c.id);
       perPaper.set(c.paperId, fromPaper + 1);
       taken++;
@@ -116,5 +132,5 @@ export async function retrieve(
       });
     }
   });
-  return { passages, chunkCount: chunks.length };
+  return { passages, chunkCount };
 }

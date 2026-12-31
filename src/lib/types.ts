@@ -12,7 +12,7 @@ export interface Paper {
   year: string;
   url: string;
   abstract: string;
-  source: "arXiv" | "Europe PMC";
+  source: "arXiv" | "Europe PMC" | "Your PDF";
 }
 
 /** A small piece of a paper's abstract. This is what RAG retrieves. */
@@ -41,6 +41,8 @@ export interface Section {
 
 export interface Draft {
   title: string;
+  /** The short answer. It is a claim too, so the Checker tests it like the rest. */
+  answer: Claim;
   sections: Section[];
 }
 
@@ -54,7 +56,19 @@ export interface Check {
   quote: string;
 }
 
+/** "ask" answers a question. "claim" tests a statement someone heard. */
+export type Mode = "ask" | "claim";
+
+export interface FollowUp {
+  question: string;
+  claims: Claim[];
+  checks: Check[];
+  passages: Passage[];
+}
+
 export interface Report {
+  mode: Mode;
+  followUps: FollowUp[];
   question: string;
   createdAt: string;
   plan: SubQuestion[];

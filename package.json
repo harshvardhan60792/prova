@@ -15,17 +15,18 @@
     "@energetic-ai/model-embeddings-en": "^0.2.0",
     "fast-xml-parser": "^5.12.2",
     "jspdf": "^4.2.1",
-    "motion": "^15.0.4",
     "next": "16.5.3",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "thinking-orbs": "^0.3.2",
+    "three": "^0.188.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.188.0",
     "tsx": "^4.23.18",
     "typescript": "^5",
     "vitest": "^5.1.2"
