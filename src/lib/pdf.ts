@@ -18,7 +18,7 @@ export async function savePdf(
   const bottom = doc.internal.pageSize.getHeight() - M;
   let y = M;
   const put = (text: string, size: number, opts: { bold?: boolean; gap?: number; color?: string; url?: string } = {}) => {
-    doc.setFont("helvetica", opts.bold ? "bold" : "normal").setFontSize(size).setTextColor(opts.color ?? "#16235c");
+    doc.setFont("helvetica", opts.bold ? "bold" : "normal").setFontSize(size).setTextColor(opts.color ?? "#1c2622");
     for (const line of doc.splitTextToSize(plain(text), W) as string[]) {
       if (y + size > bottom) { doc.addPage(); y = M; }
       y += size * 1.4;
@@ -29,7 +29,7 @@ export async function savePdf(
   };
   const paperOf = new Map(passages.map((p) => [p.id, p.paperId]));
   put(draft.title, 20, { bold: true, gap: 4 });
-  put(question, 11, { color: "#55608a", gap: 14 });
+  put(question, 11, { color: "#59655f", gap: 14 });
   if (checks[draft.answer.id]?.verdict !== "unsupported") put(draft.answer.text, 13, { bold: true, gap: 14 });
   for (const s of draft.sections) {
     const kept = s.claims.filter((c) => checks[c.id]?.verdict !== "unsupported");
@@ -47,6 +47,6 @@ export async function savePdf(
     if (p) put(`${n}. ${p.authors.slice(0, 3).join(", ")}${p.authors.length > 3 ? " and others" : ""} (${p.year || "no date"}). ${p.title}. ${p.url}`, 9.5, { gap: 4, url: p.url || undefined });
   }
   y += 8;
-  put("Made by Paper Trail from paper abstracts and checked by AI. Read the papers before relying on this.", 9, { color: "#55608a" });
+  put("Made by Paper Trail from paper abstracts and checked by AI. Read the papers before relying on this.", 9, { color: "#59655f" });
   doc.save("paper-trail-report.pdf");
 }

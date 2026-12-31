@@ -92,7 +92,7 @@ export class PaperWorld {
     this.scene.background = new THREE.Color(GROUND);
     this.fog = new THREE.Fog(GROUND, 15, 36);
     this.scene.fog = this.fog;
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#aab6ff", 2.1), this.stage);
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#b9c9c0", 2.1), this.stage);
     const sun = new THREE.DirectionalLight("#fff6dc", 2.2);
     sun.position.set(-5, 8, 11);
     sun.castShadow = true;
@@ -232,7 +232,7 @@ export class PaperWorld {
 
     this.scan = new THREE.Mesh(
       new THREE.PlaneGeometry(RW + 0.3, 0.05),
-      new THREE.MeshBasicMaterial({ color: "#2f4bd8", transparent: true, toneMapped: false }),
+      new THREE.MeshBasicMaterial({ color: "#2f7a5f", transparent: true, toneMapped: false }),
     );
     this.scan.position.z = 0.09;
     this.report.add(this.scan);
@@ -240,7 +240,7 @@ export class PaperWorld {
   }
 
   private buildMachine() {
-    const body = new THREE.MeshStandardMaterial({ color: "#10185a", roughness: 0.45, metalness: 0.1 });
+    const body = new THREE.MeshStandardMaterial({ color: "#101c18", roughness: 0.45, metalness: 0.1 });
     const front = new THREE.Mesh(new THREE.BoxGeometry(4, 0.56, 0.34), body);
     front.position.z = 0.27;
     const back = new THREE.Mesh(new THREE.BoxGeometry(4, 0.56, 0.34), body);

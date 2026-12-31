@@ -22,7 +22,7 @@ export default function Shred({ slips, onShred }: { slips: Slip[]; onShred: (id:
     <div ref={root} className="shred">
       <Shredder
         items={slips} width={340} height={340} inset={14} fallHeight={170} gap={52} feedSpeed={64} stripWidth={10}
-        slitColor="#060b33" color="#ffffff" onShred={(s) => onShred(s.id)}
+        slitColor="#06100c" color="#ffffff" onShred={(s) => onShred(s.id)}
         renderItem={(s) => <div className="slip" data-slip={s.id}>{s.text}</div>}
       />
     </div>

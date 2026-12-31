@@ -1,9 +1,9 @@
 import * as THREE from "three";
 
-export const INK = "#141f6b";
+export const INK = "#1c2622";
 export const CANARY = "#ffdf3d";
 export const PINK = "#ff9dbb";
-export const GROUND = "#2337c6";
+export const GROUND = "#1f3d33";
 
 let FONT = "system-ui, sans-serif";
 
@@ -59,7 +59,7 @@ export function pageTexture(title: string, seed: number): THREE.CanvasTexture {
     g.fillText(line, 34, y);
     y += 33;
   }
-  g.fillStyle = "#8d97c4";
+  g.fillStyle = "#98a39d";
   g.fillRect(34, y - 8, 120 + rnd() * 90, 7);
   y += 22;
   const figure = rnd() > 0.55 ? 1 + Math.floor(rnd() * 2) : 0;
@@ -68,9 +68,9 @@ export function pageTexture(title: string, seed: number): THREE.CanvasTexture {
     for (let yy = y; yy < 520; yy += 12.5) {
       if (figure === col + 1 && yy > 330 && yy < 440) {
         if (yy < 343) {
-          g.fillStyle = "#dfe5fa";
+          g.fillStyle = "#e6ebe8";
           g.fillRect(x, 334, 158, 100);
-          g.strokeStyle = "#2f4bd8";
+          g.strokeStyle = "#2f7a5f";
           g.lineWidth = 3;
           g.beginPath();
           for (let k = 0; k <= 8; k++) g.lineTo(x + 10 + k * 17, 418 - k * 7 * rnd() - rnd() * 22);
@@ -78,7 +78,7 @@ export function pageTexture(title: string, seed: number): THREE.CanvasTexture {
         }
         continue;
       }
-      g.fillStyle = "#bcc4e2";
+      g.fillStyle = "#c6cdc9";
       g.fillRect(x, yy, rnd() > 0.88 ? 60 + rnd() * 60 : 150 + rnd() * 8, 5);
     }
   }
