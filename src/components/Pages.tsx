@@ -25,9 +25,9 @@ export default function Pages({ leaves, active, passages, check }: {
           >
             <p className="leaf-n">Source {n} of {leaves.length}</p>
             <h3>{paper.title}</h3>
-            <p className="leaf-by">{paper.authors.slice(0, 3).join(", ")}{paper.authors.length > 3 ? " and others" : ""}{paper.year && `, ${paper.year}`}. {paper.source}</p>
+            <p className="leaf-by">{paper.authors.slice(0, 3).join(", ")}{paper.authors.length > 3 ? " and others" : ""}{paper.year && `, ${paper.year}`}. {paper.journal ?? paper.source}</p>
             <div className="leaf-text">
-              {(cited.length ? cited : passages.slice(0, 0)).map((p) => <p key={p.id}><Quoted text={p.text} quote={check?.quote ?? ""} /></p>)}
+              {cited.map((p) => <p key={p.id}><Quoted text={p.text} quote={check?.quote ?? ""} /></p>)}
             </div>
             {paper.url && <a href={paper.url} target="_blank" rel="noreferrer">View original study</a>}
           </article>

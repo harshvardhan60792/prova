@@ -1,51 +1,118 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadReports, storeReports } from "@/lib/library";
 import type { Report } from "@/lib/types";
 import { useResearch } from "@/lib/useResearch";
 import type { AskOptions } from "./Ask";
 import Nav from "./Nav";
 import Reading from "./Reading";
+import { scrollPage } from "./SmoothScroll";
 import Story from "./Story";
 import Working from "./Working";
+import World, { WorldHandle } from "./World";
 
-const BLANK: AskOptions = { question: "", mode: "ask", pdfs: [], search: true, recent: false };
+const BLANK: AskOptions = { question: "", mode: "ask", pdfs: [], search: true, recent: false, strong: false };
+/** A report's address, so the back button and refresh work. */
+const tagOf = (createdAt: string) => `#report-${Date.parse(createdAt).toString(36)}`;
 
 export default function Home({ examples }: { examples: Report[] }) {
   const [saved, setSaved] = useState<Report[]>([]);
   const [ask, setAsk] = useState(BLANK);
   const [run, setRun] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [world] = useState(() => new WorldHandle());
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- storage only exists in the browser
-  useEffect(() => setSaved(loadReports()), []);
   const keep = (r: Report) => setSaved(storeReports([r, ...loadReports().filter((x) => x.createdAt !== r.createdAt)]));
   const { state, start, open, follow, reset } = useResearch(keep);
+  const { phase, createdAt, shared } = state;
 
-  const begin = (o: AskOptions) => { setRun((n) => n + 1); scrollTo(0, 0); start(o); };
-  const home = () => { reset(); setAsk((a) => ({ ...a, question: "" })); scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); setTimeout(() => document.getElementById("q1")?.focus({ preventScroll: true }), 50); };
-  const { phase } = state;
+  const show = useCallback((r: Report, fromLink = false) => {
+    setRun((n) => n + 1);
+    scrollPage(0);
+    open(r, fromLink);
+  }, [open]);
+
+  /** Puts on screen whatever the address says. */
+  const route = useCallback(async () => {
+    const { hash } = location;
+    setNotice("");
+    if (hash.startsWith("#r=")) {
+      try {
+        const { unpack } = await import("@/lib/share");
+        show(await unpack(hash.slice(3)), true);
+      } catch {
+        history.replaceState(null, "", "/");
+        reset();
+        setNotice("This link is incomplete. Ask for it to be sent again.");
+      }
+    } else if (hash.startsWith("#report-")) {
+      const r = [...loadReports(), ...examples].find((x) => tagOf(x.createdAt) === hash);
+      if (r) show(r);
+      else { history.replaceState(null, "", "/"); reset(); }
+    } else if (!hash) reset();
+  }, [examples, reset, show]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- storage and the address only exist in the browser
+    setSaved(loadReports());
+    route();
+    addEventListener("popstate", route);
+    return () => removeEventListener("popstate", route);
+  }, [route]);
+
+  // Once a report is finished it gets its own address.
+  useEffect(() => {
+    if (phase === "done" && !shared && location.hash !== tagOf(createdAt) && !location.hash.startsWith("#study-")) history.replaceState(null, "", tagOf(createdAt));
+  }, [phase, createdAt, shared]);
+
+  const begin = (o: AskOptions) => {
+    setRun((n) => n + 1);
+    setNotice("");
+    if (location.hash !== "#research") history.pushState(null, "", "#research");
+    scrollPage(0);
+    start(o);
+  };
+  const leave = () => { history.pushState(null, "", "/"); reset(); scrollPage(0); };
+  const home = () => {
+    if (phase !== "idle") { leave(); setAsk((a) => ({ ...a, question: "" })); } else scrollPage(0, true);
+    setTimeout(() => document.getElementById("q1")?.focus({ preventScroll: true }), 50);
+  };
+
+  // The scene stays on through the search, then gives way to the report.
+  const scene = phase !== "error" && !state.draft;
+  const titles = useMemo(() => state.papers.map((p) => p.title), [state.papers]);
+  const best = useMemo(() => {
+    const at = new Map(state.papers.map((p, i) => [p.id, i]));
+    return [...new Set(state.passages.map((p) => at.get(p.paperId) ?? 99))].filter((i) => i < 30);
+  }, [state.papers, state.passages]);
 
   return (
     <>
       <Nav onHome={home} action={phase === "idle" ? "Get started" : "New question"} />
-      {phase === "idle" ? (
-        <Story
-          value={ask} onChange={setAsk} onStart={begin} saved={saved.length ? saved : examples}
-          onOpen={(r) => { setRun((n) => n + 1); scrollTo(0, 0); open(r); }}
-          onDelete={(r) => setSaved(storeReports(saved.filter((x) => x !== r)))}
-        />
-      ) : phase === "error" ? (
-        <main className="failed" role="alert">
-          <h1>{state.error}</h1>
-          <button className="btn" onClick={() => begin(ask)}>Try again</button>
-          <button className="btn plain" onClick={reset}>Edit question</button>
-        </main>
-      ) : state.draft ? (
-        <Reading key={run} r={state} onFollow={follow} />
-      ) : (
-        <Working key={run} r={state} />
-      )}
+      {scene && <World handle={world} clear={phase === "idle"} papers={titles} best={best} />}
+      <div>
+        {phase === "idle" ? (
+          <>
+            {notice && <p className="notice glass" role="alert">{notice}</p>}
+            <Story
+              value={ask} onChange={setAsk} onStart={begin} world={world} saved={saved} examples={examples}
+              onOpen={(r) => { history.pushState(null, "", tagOf(r.createdAt)); show(r); }}
+              onDelete={(r) => setSaved(storeReports(saved.filter((x) => x !== r)))}
+            />
+          </>
+        ) : phase === "error" ? (
+          <main className="failed" role="alert">
+            <h1>{state.error}</h1>
+            <button className="btn" onClick={() => begin(ask)}>Try again</button>
+            <button className="btn plain" onClick={leave}>Edit question</button>
+          </main>
+        ) : state.draft ? (
+          <Reading key={run} r={state} onFollow={follow} onHome={home} />
+        ) : (
+          <Working key={run} r={state} world={world} onCancel={leave} />
+        )}
+      </div>
     </>
   );
 }

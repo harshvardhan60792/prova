@@ -16,7 +16,7 @@ export default function ClaimRow({ claim, check, passages, papers, cite, before,
   const nums = [...new Set(sources.flatMap((p) => cite.get(p.paperId) ?? []))];
   return (
     <div className="claim" data-claim={claim.id} data-verdict={check?.verdict ?? "waiting"} data-active={active || undefined} data-lead={lead || undefined} data-inline={inline || undefined}>
-      <p><span className="claim-text">{claim.text}</span>{nums.length > 0 && <span className="cites">{nums.map((n) => <span key={n}>{n}</span>)}</span>}</p>
+      <p><span className="claim-text">{claim.text}</span>{nums.length > 0 && <span className="cites">{nums.map((n) => <a key={n} href={`#study-${n}`} aria-label={`Source ${n}`}>{n}</a>)}</span>}</p>
       {check && (
         <>
           <button className="why" aria-expanded={open} onClick={() => setOpen(!open)}>{LABEL[check.verdict]}{before ? ", revised" : ""}</button>

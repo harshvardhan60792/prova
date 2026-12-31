@@ -5,6 +5,8 @@ export interface SubQuestion {
   keywords: string;
 }
 
+export type Kind = "Meta-analysis" | "Systematic review" | "Guideline" | "Clinical trial" | "Review" | "Preprint";
+
 export interface Paper {
   id: string;
   title: string;
@@ -13,6 +15,13 @@ export interface Paper {
   url: string;
   abstract: string;
   source: "arXiv" | "Europe PMC" | "Your PDF";
+  journal?: string;
+  doi?: string;
+  /** What sort of publication it is, when the database says. */
+  kind?: Kind;
+  citations?: number;
+  /** Free full text, if there is any. */
+  free?: string;
 }
 
 /** A small piece of a paper's abstract. This is what RAG retrieves. */
@@ -59,6 +68,19 @@ export interface Check {
 /** "ask" answers a question. "claim" tests a statement someone heard. */
 export type Mode = "ask" | "claim";
 
+export type Stance = "yes" | "no" | "mixed" | "unclear";
+
+/** One study at a glance, read from its abstract. */
+export interface Study {
+  paperId: string;
+  /** What it says about a yes-or-no question. "unclear" unless a real quote backs it. */
+  stance: Stance;
+  design: string;
+  people: string;
+  finding: string;
+  quote: string;
+}
+
 export interface FollowUp {
   question: string;
   claims: Claim[];
@@ -78,4 +100,9 @@ export interface Report {
   checks: Check[];
   /** Original wording of claims the Writer had to fix, by claim id. */
   revised: Record<string, string>;
+  /** True when the question can be answered yes or no, so studies can be tallied. */
+  yesNo?: boolean;
+  studies?: Study[];
+  /** Questions worth asking next. */
+  next?: string[];
 }

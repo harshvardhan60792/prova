@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { chunkText, splitSentences } from "../src/lib/chunk";
 import { cosine, embed } from "../src/lib/embed";
-import { bm25, retrieve } from "../src/lib/retrieve";
-import { hideIds, quoteExists, settleVerdict } from "../src/lib/agents";
+import { bm25, retrieve, strength } from "../src/lib/retrieve";
+import { hideIds, quoteExists, strayFigures, settleVerdict } from "../src/lib/agents";
 import { dedupe, parseArxiv, parseEuropePmc } from "../src/lib/papers";
-import { bibtex, plainCitation } from "../src/lib/cite";
-import type { Paper, Passage } from "../src/lib/types";
+import { apa, apaName, bibtex, csv, ris } from "../src/lib/cite";
+import { pack, unpack } from "../src/lib/share";
+import type { Paper, Passage, Report } from "../src/lib/types";
 
 const paper = (id: string, title: string, abstract: string): Paper => ({
   id, title, abstract, authors: ["A"], year: "2020", url: "https://example.org", source: "arXiv",
@@ -100,7 +101,7 @@ describe("citations", () => {
     const p = { ...paper("a", "Sleep & memory: 50% better", ""), authors: ["Shin JD", "Jadhav SP"] };
     expect(bibtex(p)).toContain("Sleep \\& memory: 50\\% better");
     expect(bibtex(p)).toMatch(/^@misc\{[a-z]+2020sleep,/);
-    expect(plainCitation(p)).toContain("Shin JD, Jadhav SP. (2020).");
+    expect(apa(p)).toContain("Shin, J. D., & Jadhav, S. P. (2020). Sleep & memory: 50% better.");
   });
 });
 
@@ -135,5 +136,65 @@ describe("quotes and reasons", () => {
     expect(hideIds("P1 and P3 describe this.", ["P1", "P3"])).toBe("The source describe this.");
     expect(hideIds("Passage P1 states it.", ["P1"])).toBe("The source states it.");
     expect(hideIds("It covers the P300 wave.", ["P3"])).toBe("It covers the P300 wave.");
+  });
+});
+
+describe("reference names", () => {
+  it("handles both databases and group authors", () => {
+    expect(apaName("Saper RB")).toBe("Saper, R. B.");
+    expect(apaName("Ada B. Lovelace")).toBe("Lovelace, A. B.");
+    expect(apaName("van der Berg J")).toBe("van der Berg, J.");
+    expect(apaName("Cochrane Back Group")).toBe("Cochrane Back Group");
+  });
+  it("writes RIS and a spreadsheet that cannot run formulas", () => {
+    const p = { ...paper("a", "=HYPERLINK(1)", ""), authors: ["Shin JD"] };
+    expect(ris(p)).toMatch(/^TY {2}- GEN\r\nTI/);
+    expect(ris(p).endsWith("ER  - ")).toBe(true);
+    expect(csv([p], [], true)).toContain(`"'=HYPERLINK(1)"`);
+  });
+});
+
+describe("invented figures", () => {
+  const src = [{ id: "P1", paperId: "a", subQuestionId: "Q1", similarity: 1, keywordRank: 1, text: "Two trials with 1,200 adults found a 94.3% rate." }];
+  it("spots numbers the source never gives", () => {
+    expect(strayFigures("In 1200 adults over 2 trials the rate was 94.3%.", src)).toEqual([]);
+    expect(strayFigures("The rate was 85% in 3 trials.", src)).toEqual([85, 3]);
+  });
+  it("lowers a verdict that rests on one", () => {
+    const c = { id: "C1", text: "The rate was 99% in adults.", passageIds: ["P1"] };
+    expect(settleVerdict(c, { verdict: "supported", reason: "Stated.", quote: "1,200 adults found a 94.3% rate" }, src).verdict).toBe("weak");
+  });
+});
+
+describe("study quality", () => {
+  const abs = "Long abstract. ".repeat(20);
+  it("drops retracted papers and labels the rest", () => {
+    const r = parseEuropePmc({ resultList: { result: [
+      { id: "1", source: "MED", title: "Bad", abstractText: abs, pubTypeList: { pubType: ["Retracted Publication"] } },
+      { id: "2", source: "MED", title: "RETRACTED: Worse", abstractText: abs },
+      { id: "3", source: "MED", title: "Good", abstractText: abs, citedByCount: 9, pubTypeList: { pubType: ["Review", "Meta-Analysis"] } },
+    ] } });
+    expect(r.map((p) => [p.title, p.kind, p.citations])).toEqual([["Good", "Meta-analysis", 9]]);
+    expect(strength(r[0])).toBeGreaterThan(strength({ ...r[0], kind: undefined }));
+  });
+});
+
+describe("share links", () => {
+  const passage = { id: "P1", paperId: "a", subQuestionId: "Q1", similarity: 1, keywordRank: 1, text: "Sleep improved recall." };
+  const report: Report = {
+    mode: "ask", question: "Does sleep help?", createdAt: "2026-12-31T00:00:00.000Z", followUps: [], revised: {}, plan: [{ id: "Q1", question: "Q", keywords: "k" }],
+    papers: [{ ...paper("a", "Kept", "long"), url: "https://example.org" }, paper("b", "Not cited", "x")], passages: [passage],
+    draft: { title: "T", answer: { id: "A", text: "Yes, it helps.", passageIds: ["P1"] }, sections: [] },
+    checks: [{ claimId: "A", verdict: "supported", reason: "Stated.", quote: "" }],
+  };
+  it("survives the round trip with only the cited papers", async () => {
+    const back = await unpack(await pack(report));
+    expect(back.draft).toEqual(report.draft);
+    expect(back.papers.map((p) => p.id)).toEqual(["a"]);
+  });
+  it("refuses harmful addresses and broken links", async () => {
+    const bad = { ...report, papers: [{ ...report.papers[0], url: "javascript:alert(1)" }] };
+    await expect(pack(bad).then(unpack)).rejects.toThrow();
+    await expect(unpack("abc")).rejects.toThrow();
   });
 });

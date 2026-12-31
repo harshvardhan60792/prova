@@ -53,6 +53,7 @@ const claimY = (i: number) => 0.72 - i * 0.82;
 export class PaperWorld {
   progress = 0;
   private target = 0;
+  private speed = 0;
   private clock = 0;
   private last = 0;
   private raf = 0;
@@ -63,7 +64,7 @@ export class PaperWorld {
   private camera = new THREE.PerspectiveCamera(32, 1, 0.1, 80);
   private stage = new THREE.Group();
   private crowd: THREE.InstancedMesh[] = [];
-  private sheets: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
+  private sheets: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>[] = [];
   private lines: THREE.Mesh[] = [];
   private report = new THREE.Group();
   private claims: { text: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; mark: THREE.Mesh }[] = [];
@@ -72,6 +73,13 @@ export class PaperWorld {
   private strips: THREE.Mesh[] = [];
   private raw: Pose[] = [];
   private cloud: Pose[] = [];
+  /** 1 keeps the middle clear for the headline, 0 fills it. Glides between the two. */
+  private room = 1;
+  private roomTarget = 1;
+  private queue: (() => void)[] = [];
+  private frame = 16;
+  private judged = 0;
+  private ratio = 1;
   private size = { w: 1, h: 1 };
   private slot: number[] = [];
   private count = FOUND;
@@ -87,7 +95,8 @@ export class PaperWorld {
   constructor(private host: HTMLElement, private opts: WorldOptions) {
     this.colors = readPalette(host);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, opts.small ? 1.75 : 2));
+    this.ratio = Math.min(devicePixelRatio, 1.5);
+    this.renderer.setPixelRatio(this.ratio);
     this.renderer.shadowMap.enabled = !opts.small;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
@@ -100,8 +109,8 @@ export class PaperWorld {
     const sun = new THREE.DirectionalLight("#fffaf0", 2.2);
     sun.position.set(-5, 8, 11);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1536, 1536);
-    sun.shadow.radius = 5;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.radius = 4;
     sun.shadow.normalBias = 0.03;
     Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 30 });
     this.scene.add(sun);
@@ -117,25 +126,59 @@ export class PaperWorld {
     this.watcher.observe(host);
     document.addEventListener("visibilitychange", this.run);
     if (!opts.still && !opts.small) addEventListener("pointermove", this.onPointer, { passive: true });
+    this.room = this.roomTarget = opts.clear ? 1 : 0;
     this.resize();
+    this.warm();
+    this.run();
+  }
+
+  /**
+   * Prepares every shader, picture and shape before the first frame is shown.
+   * Otherwise each one is prepared the moment it first appears, mid-scroll.
+   */
+  private warm() {
+    const hidden: THREE.Object3D[] = [];
+    this.scene.traverse((o) => {
+      if (!o.visible) { o.visible = true; hidden.push(o); }
+      const map = ((o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined)?.map;
+      if (map) this.renderer.initTexture(map);
+    });
+    const culled: THREE.Object3D[] = [];
+    this.scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+    this.renderer.render(this.scene, this.camera);
+    for (const o of culled) o.frustumCulled = true;
+    for (const o of hidden) o.visible = false;
+  }
+
+  /** Opens or closes the space around the headline. */
+  setClear(clear: boolean) {
+    this.roomTarget = clear ? 1 : 0;
+    if (this.opts.still) this.room = this.roomTarget;
     this.run();
   }
 
   /** Where the story should be. The scene glides there. */
   go(p: number, jump = false) {
     this.target = p;
-    if (jump || this.opts.still) this.progress = p;
+    if (jump || this.opts.still) { this.progress = p; this.speed = 0; }
     this.run();
   }
 
   /** Swaps in the papers a real search found. `best` are the ones that made the cut. */
   setPapers(titles: string[], best: number[]) {
+    this.queue = [];
     this.sheets.forEach((m, i) => {
-      m.userData.used = m.visible = i < titles.length;
-      if (!titles[i]) return;
-      m.material.map?.dispose();
-      m.material.map = pageTexture(titles[i], i + 1);
-      m.material.needsUpdate = true;
+      m.userData.used = i < titles.length;
+      if (!titles[i]) { m.visible = false; return; }
+      if (m.userData.title === titles[i]) return;
+      m.userData.title = titles[i];
+      // One page per frame: drawing thirty at once would stall the animation.
+      this.queue.push(() => {
+        const old = m.material.map;
+        m.material.map = pageTexture(titles[i], i + 1);
+        this.renderer.initTexture(m.material.map);
+        old?.dispose();
+      });
     });
     this.rank(best, titles.length);
     this.run();
@@ -149,7 +192,7 @@ export class PaperWorld {
   }
 
   private sheetGeometry(bend: number) {
-    const g = new THREE.PlaneGeometry(SW, SH, 10, 14);
+    const g = new THREE.PlaneGeometry(SW, SH, 8, 10);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i);
@@ -171,8 +214,9 @@ export class PaperWorld {
     };
     const flat = this.sheetGeometry(0.22);
     for (let i = 0; i < FOUND; i++) {
-      const m = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ map: pageTexture(titles[i % titles.length], i + 1), roughness: 0.85, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(flat, new THREE.MeshLambertMaterial({ map: pageTexture(titles[i % titles.length], i + 1), side: THREE.DoubleSide }));
       m.castShadow = m.receiveShadow = true;
+      m.userData.title = titles[i % titles.length];
       this.sheets.push(m);
       this.raw.push(scatter(i));
       this.stage.add(m);
@@ -184,10 +228,9 @@ export class PaperWorld {
     for (let k = 0; k < 4; k++) {
       const mesh = new THREE.InstancedMesh(
         this.sheetGeometry([0.5, -0.45, 0.3, -0.6][k]),
-        new THREE.MeshStandardMaterial({ map: pageTexture(titles[(k * 7 + 5) % titles.length], 60 + k), roughness: 0.85, side: THREE.DoubleSide }),
+        new THREE.MeshLambertMaterial({ map: pageTexture(titles[(k * 7 + 5) % titles.length], 60 + k), side: THREE.DoubleSide }),
         each,
       );
-      mesh.castShadow = true;
       mesh.frustumCulled = false;
       mesh.userData.raw = Array.from({ length: each }, (_, i) => {
         const q = scatter(i * 4 + k + 31);
@@ -210,7 +253,7 @@ export class PaperWorld {
   private buildReport() {
     const paper = new THREE.Mesh(
       new THREE.BoxGeometry(RW, RH, 0.035),
-      new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.9 }),
+      new THREE.MeshLambertMaterial({ color: "#ffffff" }),
     );
     paper.castShadow = paper.receiveShadow = true;
     const label = (text: string, w: number, h: number, size: number, weight: number) =>
@@ -264,7 +307,7 @@ export class PaperWorld {
     const n = 18;
     const w = RW - 0.44;
     const map = textTexture(CLAIMS[BAD], w, 0.6, { size: 0.195, weight: 500, fill: this.colors.reject, pad: 0.08 });
-    const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide });
+    const mat = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
     for (let i = 0; i < n; i++) {
       const g = new THREE.PlaneGeometry(w / n, 0.6, 1, 10);
       const uv = g.attributes.uv;
@@ -301,7 +344,6 @@ export class PaperWorld {
 
   /** Moves opening papers out from behind the headline, whatever the screen's shape. */
   private part = (q: Pose): Pose => {
-    if (!this.opts.clear) return q;
     const h = Math.tan((16 * Math.PI) / 180) * (SHOTS[0][2] * this.pull - q.z);
     const w = h * this.camera.aspect;
     const [cy, rx, ry] = this.wide ? [0.3, 0.66, 0.5] : [0.42, 1.15, 0.5];
@@ -312,6 +354,11 @@ export class PaperWorld {
     const k = (1.02 + r * 0.28) / r;
     return { ...q, x: dx * k * rx * w, y: (dy * k * ry + cy) * h };
   };
+
+  private open(raw: Pose, parted: Pose): Pose {
+    const k = this.room;
+    return k === 1 ? parted : k === 0 ? raw : { ...raw, x: mix(raw.x, parted.x, k), y: mix(raw.y, parted.y, k) };
+  }
 
   private place(o: THREE.Object3D, q: Pose) {
     o.position.set(q.x, q.y, q.z);
@@ -333,7 +380,7 @@ export class PaperWorld {
     const bRows = Math.ceil(this.picked / bCols);
 
     this.sheets.forEach((m, i) => {
-      const c = this.cloud[i];
+      const c = this.open(this.raw[i], this.cloud[i]);
       const float = pose(c.x, c.y + Math.sin(t * 0.32 + i) * 0.22, c.z, c.rx + Math.sin(t * 0.22 + i * 2) * 0.14, c.ry + Math.cos(t * 0.19 + i) * 0.18, c.rz);
       const col = i % cols;
       const row = Math.floor(i / cols);
@@ -357,7 +404,10 @@ export class PaperWorld {
 
     this.crowd.forEach((mesh, k) => {
       const away = span(p, 0.02, 0.85);
-      (mesh.userData.poses as Pose[]).forEach((c, i) => {
+      if (!(mesh.visible = away < 0.995)) return;
+      const raw = mesh.userData.raw as Pose[];
+      (mesh.userData.poses as Pose[]).forEach((parted, i) => {
+        const c = this.open(raw[i], parted);
         const id = i * 4 + k;
         this.place(this.tmp, {
           ...c,
@@ -367,7 +417,6 @@ export class PaperWorld {
         this.tmp.updateMatrix();
         mesh.setMatrixAt(i, this.tmp.matrix);
       });
-      mesh.visible = away < 0.995;
       mesh.instanceMatrix.needsUpdate = true;
     });
 
@@ -480,20 +529,56 @@ export class PaperWorld {
 
   private tick = (now: number) => {
     this.raf = 0;
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    const real = now - this.last;
+    const dt = Math.min(0.05, Math.max(0.001, real / 1000));
     this.last = now;
     if (!this.opts.still) this.clock += dt;
-    const k = 1 - Math.exp(-dt * 5.5);
-    this.progress += (this.target - this.progress) * k;
-    if (Math.abs(this.target - this.progress) < 0.0004) this.progress = this.target;
+    // A critically damped spring: it speeds up and slows down gently, and never overshoots.
+    const w = 9;
+    const x = w * dt;
+    const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const gap = this.progress - this.target;
+    const push = (this.speed + w * gap) * dt;
+    this.speed = (this.speed - w * push) * decay;
+    this.progress = this.target + (gap + push) * decay;
+    if (Math.abs(this.target - this.progress) < 0.0002 && Math.abs(this.speed) < 0.002) { this.progress = this.target; this.speed = 0; }
+    this.room += (this.roomTarget - this.room) * (1 - Math.exp(-dt * 3.2));
+    if (Math.abs(this.roomTarget - this.room) < 0.001) this.room = this.roomTarget;
     this.pointer.cx += (this.pointer.x - this.pointer.cx) * (1 - Math.exp(-dt * 3));
     this.pointer.cy += (this.pointer.y - this.pointer.cy) * (1 - Math.exp(-dt * 3));
+    this.queue.shift()?.();
     this.draw();
+    this.judge(real);
     // Reduced motion: rest as soon as the scene has arrived.
-    const settled = this.progress === this.target && Math.abs(this.pointer.x - this.pointer.cx) + Math.abs(this.pointer.y - this.pointer.cy) < 0.002;
+    const settled = this.progress === this.target && !this.queue.length && Math.abs(this.pointer.x - this.pointer.cx) + Math.abs(this.pointer.y - this.pointer.cy) < 0.002;
     if (settled && this.opts.still) return;
     if (this.visible && !document.hidden) this.raf = requestAnimationFrame(this.tick);
   };
+
+  /**
+   * Keeps the motion smooth on slower devices by giving up detail nobody will
+   * miss, one step at a time: blur behind the glass, sharpness, then shadows.
+   */
+  private judge(ms: number) {
+    if (ms > 250 || this.queue.length) return; // a tab switch or page swap, not a slow device
+    this.frame += (ms - this.frame) * 0.06;
+    if (++this.judged < 45 || this.frame < 21) return;
+    this.judged = 0;
+    this.frame = 16;
+    const root = document.documentElement;
+    if (!("calm" in root.dataset)) root.dataset.calm = "";
+    else if (this.ratio > 1) this.setRatio(1);
+    else if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.enabled = false;
+      this.scene.traverse((o) => { if (o instanceof THREE.DirectionalLight) o.castShadow = false; });
+    } else if (this.ratio > 0.75) this.setRatio(0.75);
+  }
+
+  private setRatio(r: number) {
+    this.ratio = r;
+    this.renderer.setPixelRatio(r);
+    this.resize();
+  }
 
   dispose() {
     cancelAnimationFrame(this.raf);

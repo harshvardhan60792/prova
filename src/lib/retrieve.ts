@@ -49,6 +49,12 @@ function fuse(meaning: number[], words: number[]): { i: number; score: number }[
     .sort((x, y) => y.score - x.score);
 }
 
+/** Reviews and trials outrank single studies, and well-used work outranks unread work. */
+export function strength(p: Paper): number {
+  const kind = { "Meta-analysis": 3, "Systematic review": 3, Guideline: 2.5, "Clinical trial": 2, Review: 1.5, Preprint: 0 }[p.kind ?? "Preprint"];
+  return kind + Math.log10(1 + (p.citations ?? 0)) / 2;
+}
+
 /**
  * Shortlist: compares each question with paper titles (meaning) and full
  * abstracts (keywords) and keeps the best few papers. Titles are short, so this
@@ -56,10 +62,13 @@ function fuse(meaning: number[], words: number[]): { i: number; score: number }[
  */
 function shortlist(plan: SubQuestion[], questions: number[][], papers: Paper[], titles: number[][], perQuestion: number): Paper[] {
   const texts = papers.map((p) => `${p.title}. ${p.abstract}`);
+  const byStrength = ranks(papers.map(strength));
   const keep = new Set<number>();
   plan.forEach((q, qi) => {
     const order = fuse(titles.map((t) => cosine(questions[qi], t)), bm25(`${q.question} ${q.keywords}`, texts));
-    order.slice(0, perQuestion).forEach(({ i }) => keep.add(i));
+    // A third vote for the strength of the evidence, next to meaning and keywords.
+    for (const o of order) o.score += 1 / (60 + byStrength.get(o.i)!);
+    order.sort((x, y) => y.score - x.score).slice(0, perQuestion).forEach(({ i }) => keep.add(i));
   });
   // A PDF the visitor added is always read.
   return papers.filter((p, i) => keep.has(i) || p.source === "Your PDF");
@@ -99,6 +108,10 @@ export async function retrieve(
   const searchable = chunks.map((c) => `${c.title}. ${c.text}`);
   const chunkVectors = await embedFn(searchable);
 
+  const paperRank = ranks(best.map(strength));
+  const at = new Map(best.map((p, i) => [p.id, paperRank.get(i)!]));
+  const solid = chunks.map((c) => at.get(c.paperId)!);
+
   const passages: Passage[] = [];
   const used = new Set<string>();
   plan.forEach((q, qi) => {
@@ -106,6 +119,9 @@ export async function retrieve(
     const words = bm25(`${q.question} ${q.keywords}`, searchable);
     const wordRank = ranks(words);
     const fused = fuse(meaning, words);
+    // Half a vote here: among passages that fit equally well, the stronger study goes first.
+    for (const f of fused) f.score += 0.5 / (60 + solid[f.i]);
+    fused.sort((x, y) => y.score - x.score);
 
     const perPaper = new Map<string, number>();
     let taken = 0;

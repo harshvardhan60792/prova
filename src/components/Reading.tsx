@@ -1,36 +1,30 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { bibtex, plainCitation } from "@/lib/cite";
-import { savePdf } from "@/lib/pdf";
-import { allClaims, type Research } from "@/lib/useResearch";
+import { apa, bibtex, csv, ris } from "@/lib/cite";
+import { allClaims, numberPapers } from "@/lib/report";
+import { toReport, type Research } from "@/lib/useResearch";
+import Balance from "./Balance";
 import ClaimRow from "./Claims";
 import Glass from "./Glass";
+import Menu from "./Menu";
 import Pages from "./Pages";
+import { scrollPage } from "./SmoothScroll";
 import Shred from "./Shred";
+import Studies from "./Studies";
 
-export default function Reading({ r, onFollow }: { r: Research; onFollow: (q: string) => void }) {
+export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r: Research; onFollow: (q: string) => Promise<boolean> }) {
   const draft = r.draft!;
   const sheet = useRef<HTMLElement>(null);
   const [gone, setGone] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [ask, setAsk] = useState("");
-  const [copied, setCopied] = useState("");
+  const [said, setSaid] = useState("");
+  const [speaking, setSpeaking] = useState(false);
   const claims = useMemo(() => allClaims(draft), [draft]);
   const checking = r.phase === "check" || r.phase === "fix";
 
-  // Papers are numbered in the order the report first uses them.
-  const cite = useMemo(() => {
-    const paperOf = new Map([...r.passages, ...r.followUps.flatMap((f) => f.passages)].map((p) => [p.id + p.paperId, p.paperId]));
-    const map = new Map<string, number>();
-    const add = (ids: string[], passages: typeof r.passages) => ids.forEach((id) => {
-      const p = passages.find((x) => x.id === id);
-      if (p && paperOf.has(p.id + p.paperId) && !map.has(p.paperId)) map.set(p.paperId, map.size + 1);
-    });
-    claims.forEach((c) => add(c.passageIds, r.passages));
-    r.followUps.forEach((f) => f.claims.forEach((c) => add(c.passageIds, f.passages)));
-    return map;
-  }, [claims, r.passages, r.followUps]);
+  const cite = useMemo(() => numberPapers({ draft, checks: r.checks, passages: r.passages, followUps: r.followUps }), [draft, r.checks, r.passages, r.followUps]);
 
   const leaves = useMemo(() => [...cite].flatMap(([id, n]) => { const paper = r.papers.find((p) => p.id === id); return paper ? [{ paper, n }] : []; }), [cite, r.papers]);
   const rejected = claims.filter((c) => r.checks[c.id]?.verdict === "unsupported");
@@ -65,20 +59,78 @@ export default function Reading({ r, onFollow }: { r: Research; onFollow: (q: st
   const openLeaf = Math.max(0, leaves.findIndex((l) => l.paper.id === firstPaper));
   const kept = (ids: { id: string }[]) => ids.some((c) => r.checks[c.id]?.verdict !== "unsupported");
 
-  const copy = async (kind: "Citations" | "BibTeX") => {
-    const f = kind === "BibTeX" ? bibtex : plainCitation;
+  // Messages clear themselves, so an old one is never mistaken for a new one.
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(""), 5000);
+    return () => clearTimeout(t);
+  }, [said]);
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+
+  const papers = leaves.map((l) => l.paper);
+  const copy = async (text: string, done: string) => {
     try {
-      await navigator.clipboard.writeText(leaves.map((l) => f(l.paper)).join("\n\n"));
-      setCopied(`${kind} copied`);
+      await navigator.clipboard.writeText(text);
+      setSaid(done);
     } catch {
-      setCopied("Copying is blocked by your browser. Save the PDF for the full source list.");
+      setSaid("Your browser blocked copying.");
     }
+  };
+  const name = `prova-${r.question.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "report"}`;
+  const save = async (make: () => Promise<Blob> | Blob, ending: string) => {
+    try {
+      const url = URL.createObjectURL(await make());
+      Object.assign(document.createElement("a"), { href: url, download: `${name}.${ending}` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setSaid("Saved");
+    } catch (e) {
+      setSaid((e as Error).message || "The file could not be created.");
+    }
+  };
+  const share = async () => {
+    const { pack } = await import("@/lib/share");
+    const url = `${location.origin}/#r=${await pack(toReport(r))}`;
+    if (matchMedia("(pointer: coarse)").matches && navigator.share) {
+      try { await navigator.share({ title: draft.title, url }); return; } catch (e) { if ((e as Error).name === "AbortError") return; }
+    }
+    await copy(url, "Link copied");
+  };
+  const listen = () => {
+    speechSynthesis.cancel();
+    if (speaking) { setSpeaking(false); return; }
+    // Short pieces, because some browsers stop partway through a long one.
+    const parts = [draft.title, ...claims.filter((c) => r.checks[c.id]?.verdict !== "unsupported").map((c) => c.text)];
+    parts.forEach((t, i) => {
+      const u = new SpeechSynthesisUtterance(t);
+      if (i === parts.length - 1) u.onend = () => setSpeaking(false);
+      u.onerror = () => setSpeaking(false);
+      speechSynthesis.speak(u);
+    });
+    setSpeaking(true);
+  };
+  const submit = async (q: string) => {
+    if (q.trim().length < 8 || r.following) return;
+    setAsk(q);
+    if (await onFollow(q.trim())) setAsk("");
+  };
+  const silent = r.plan.filter((q) => !draft.sections.some((x) => x.subQuestionId === q.id && kept(x.claims)));
+
+  /** Citation numbers lead to the study, without filling the back button with stops. */
+  const jump = (e: React.MouseEvent) => {
+    const link = (e.target as Element).closest?.<HTMLAnchorElement>('a[href^="#study-"]');
+    const row = link && document.getElementById(link.hash.slice(1));
+    if (!row) return;
+    e.preventDefault();
+    scrollPage(row.getBoundingClientRect().top + scrollY - innerHeight * 0.3, true);
+    row.animate([{ backgroundColor: "var(--evidence)" }, { backgroundColor: "transparent" }], { duration: 2200, easing: "ease-in" });
+    row.querySelector("a")?.focus({ preventScroll: true });
   };
 
   const row = { passages: r.passages, papers: r.papers, cite };
   return (
     <main className="reading">
-      <article className="sheet" ref={sheet}>
+      <article className="sheet" ref={sheet} onClick={jump}>
+        {r.shared && <p className="shared">Shared report. It was made in another person's browser, so check the sources or <button onClick={onHome}>research it yourself</button>.</p>}
         <p className="asked">{r.question}</p>
         <h1>{draft.title}</h1>
         <ClaimRow {...row} lead claim={draft.answer} check={r.checks[draft.answer.id]} before={r.revised[draft.answer.id]} active={active === draft.answer.id} />
@@ -87,6 +139,7 @@ export default function Reading({ r, onFollow }: { r: Research; onFollow: (q: st
             : r.phase === "fix" ? "Refining partly supported claims"
             : `${good} of ${claims.length} claims verified.${rejected.length ? ` ${rejected.length} removed.` : ""}`}
         </p>
+        {!checking && <Balance studies={r.studies} papers={r.papers} mode={r.mode} cite={cite} />}
         {draft.sections.map((s) => kept(s.claims) && (
           <section key={s.subQuestionId + s.heading}>
             <h2>{s.heading}</h2>
@@ -102,13 +155,22 @@ export default function Reading({ r, onFollow }: { r: Research; onFollow: (q: st
           </section>
         ))}
 
+        {!checking && silent.length > 0 && (
+          <section className="silent">
+            <h2>Not answered by these studies</h2>
+            <ul>{silent.map((q) => <li key={q.id}>{q.question}</li>)}</ul>
+          </section>
+        )}
+
         {!checking && (
           <>
-            <form className="more" onSubmit={(e) => { e.preventDefault(); if (ask.trim().length > 7 && !r.following) { onFollow(ask.trim()); setAsk(""); } }}>
+            {!r.shared && <form className="more" onSubmit={(e) => { e.preventDefault(); submit(ask); }}>
               <label htmlFor="more">Ask a follow-up</label>
               <div><input id="more" value={ask} maxLength={300} onChange={(e) => setAsk(e.target.value)} placeholder="How large were these studies?" /><button className="btn" disabled={r.following || ask.trim().length < 8}>{r.following ? "Researching" : "Ask"}</button></div>
               <p role="status">{r.followError}</p>
-            </form>
+              {r.next.length > 0 && <ul className="next">{r.next.filter((q) => !r.followUps.some((f) => f.question === q)).map((q) => <li key={q}><button type="button" disabled={r.following} onClick={() => submit(q)}>{q}</button></li>)}</ul>}
+            </form>}
+            <Studies leaves={leaves} studies={r.studies} mode={r.mode} loading={r.studying} />
             {rejected.length > 0 && (
               <details><summary>Removed claims</summary>
                 <ul>{rejected.map((c) => <li key={c.id}><s>{c.text}</s><br />{r.checks[c.id].reason}</li>)}</ul>
@@ -142,10 +204,17 @@ export default function Reading({ r, onFollow }: { r: Research; onFollow: (q: st
 
       {!checking && (
         <Glass className="tools">
-          <button className="btn" onClick={() => savePdf(r.question, draft, r.checks, r.papers, r.passages, cite)}>Save PDF</button>
-          <button onClick={() => copy("Citations")}>Copy citations</button>
-          <button onClick={() => copy("BibTeX")}>BibTeX</button>
-          <span role="status">{copied}</span>
+          <Menu label="Export" items={[
+            { label: "PDF", run: () => save(async () => (await import("@/lib/pdf")).toPdf(r, cite), "pdf") },
+            { label: "Word", run: () => save(async () => (await import("@/lib/word")).toWord(r, cite), "docx") },
+            { label: "Study table", note: "Excel, Sheets", run: () => save(() => new Blob([csv(papers, r.studies, r.yesNo)], { type: "text/csv" }), "csv") },
+            { label: "References file", note: "Zotero, Mendeley", run: () => save(() => new Blob([papers.map(ris).join("\r\n\r\n")], { type: "application/x-research-info-systems" }), "ris") },
+            { label: "Copy references", note: "APA", run: () => copy(papers.map(apa).join("\n\n"), "References copied") },
+            { label: "Copy BibTeX", note: "LaTeX", run: () => copy(papers.map(bibtex).join("\n\n"), "BibTeX copied") },
+          ]} />
+          <button onClick={share}>Share</button>
+          {"speechSynthesis" in window && <button onClick={listen}>{speaking ? "Stop" : "Listen"}</button>}
+          <span role="status">{said}</span>
         </Glass>
       )}
     </main>

@@ -6,7 +6,7 @@
  * stops at the free limit carries on from there next time.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { runChecker, runPlanner, runReviser, runWriter } from "../src/lib/agents";
+import { runChecker, runPlanner, runReader, runReviser, runWriter } from "../src/lib/agents";
 import { embed } from "../src/lib/embed";
 import { AppError, MODELS } from "../src/lib/llm";
 import { searchPapers } from "../src/lib/papers";
@@ -44,12 +44,13 @@ const done: Timed[] = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) 
 
 async function research(question: string): Promise<Timed> {
   const t0 = Date.now();
-  const plan = await runPlanner(question);
+  const { plan, yesNo, topic } = await runPlanner(question);
   if (!plan.length) throw new Error("planner refused");
-  const { papers, problems } = await searchPapers(plan);
+  const { papers, problems } = await searchPapers(plan, undefined, false, topic);
   if (!papers.length) throw new Error(`no papers (${problems.join(", ") || "none matched"})`);
   const { passages } = await retrieve(plan, papers, embed);
-  let draft = await runWriter(question, plan, papers, passages);
+  const written = await runWriter(question, plan, papers, passages);
+  let draft = written.draft;
   const claims = [draft.answer, ...draft.sections.flatMap((s) => s.claims)];
   const firstChecks = await runChecker(claims, passages);
   let checks = firstChecks;
@@ -64,11 +65,16 @@ async function research(question: string): Promise<Timed> {
     draft = { ...draft, answer: fixed.find((c) => c.id === draft.answer.id) ?? draft.answer, sections: draft.sections.map((s) => ({ ...s, claims: s.claims.map((c) => ({ ...c, text: text.get(c.id) ?? c.text })) })) };
     checks = firstChecks.map((c) => again.get(c.claimId) ?? c);
   }
+  const seconds = Math.round((Date.now() - t0) / 1000);
+  const kept = new Set([draft.answer, ...draft.sections.flatMap((s) => s.claims)].filter((c) => checks.find((k) => k.claimId === c.id)?.verdict !== "unsupported").flatMap((c) => c.passageIds));
+  const cited = new Set(passages.filter((p) => kept.has(p.id)).map((p) => p.paperId));
+  const studies = await runReader(question, papers.filter((p) => cited.has(p.id)), yesNo);
   const used = new Set(passages.map((p) => p.paperId));
   return {
+    yesNo, studies, next: written.next,
     mode: "ask", followUps: [], question, createdAt: new Date().toISOString(), plan, passages, draft, checks, revised, firstChecks,
     papers: papers.filter((p) => used.has(p.id)),
-    seconds: Math.round((Date.now() - t0) / 1000),
+    seconds,
   };
 }
 
@@ -79,7 +85,7 @@ function summary(): string {
     `| ${name} | ${["supported", "weak", "unsupported"].map((v) => `${count(pick, v)} (${Math.round((count(pick, v) / total) * 100)}%)`).join(" | ")} |`;
   return `# Test results
 
-${done.length} questions, ${total} claims. Writer: \`${MODELS.writer}\`. Checker: \`${MODELS.checker}\`.
+${done.length} questions, ${total} claims. Writer: \`${MODELS.writer[0]}\`. Checker: \`${MODELS.checker[0]}\`.
 
 | | Supported | Weak | Not supported |
 |---|---|---|---|
@@ -96,7 +102,8 @@ ${done.map((r) => `| ${r.question} | ${r.checks.length} | ${r.checks.filter((c) 
 
 async function main() {
   const limit = Number(process.argv[2]) || QUESTIONS.length;
-  const todo = QUESTIONS.filter((q) => !done.some((r) => r.question === q)).slice(0, limit);
+  const only = process.argv[3]?.toLowerCase();
+  const todo = QUESTIONS.filter((q) => !only || q.toLowerCase().includes(only)).filter((q) => !done.some((r) => r.question === q)).slice(0, limit);
   for (const q of todo) {
     try {
       const r = await research(q);

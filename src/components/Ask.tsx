@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import type { Mode, Paper } from "@/lib/types";
 import Glass from "./Glass";
 
-export interface AskOptions { question: string; mode: Mode; pdfs: Paper[]; search: boolean; recent: boolean }
+export interface AskOptions { question: string; mode: Mode; pdfs: Paper[]; search: boolean; recent: boolean; strong: boolean }
 
 const HINT: Record<Mode, string> = {
   ask: "Does sleep improve memory?",
@@ -22,7 +22,8 @@ export default function Ask({ id, value, onChange, onStart, children }: {
 
   const go = () => {
     if (value.question.trim().length < 8) {
-      setProblem(value.mode === "ask" ? "Enter a question to begin." : "Enter a claim to begin.");
+      const what = value.mode === "ask" ? "question" : "claim";
+      setProblem(value.question.trim() ? `Add a little more detail to your ${what}.` : `Enter a ${what} to begin.`);
       box.current?.focus();
       return;
     }
@@ -72,6 +73,7 @@ export default function Ask({ id, value, onChange, onStart, children }: {
           {reading ? "Importing" : "Add PDFs"}
         </label>
         <label className="switch"><input type="checkbox" role="switch" checked={value.recent} onChange={(e) => set({ recent: e.target.checked })} />Last five years</label>
+        <label className="switch"><input type="checkbox" role="switch" checked={value.strong} onChange={(e) => set({ strong: e.target.checked })} />Reviews and trials only</label>
         {value.pdfs.length > 0 && (
           <label className="switch"><input type="checkbox" role="switch" checked={value.search} onChange={(e) => set({ search: e.target.checked })} />Include published studies</label>
         )}

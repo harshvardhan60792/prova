@@ -14,6 +14,11 @@ export const paper = z.object({
   url: z.string().max(300),
   abstract: z.string().max(60_000),
   source: z.enum(["arXiv", "Europe PMC", "Your PDF"]),
+  journal: z.string().max(300).optional(),
+  doi: z.string().max(200).optional(),
+  kind: z.enum(["Meta-analysis", "Systematic review", "Guideline", "Clinical trial", "Review", "Preprint"]).optional(),
+  citations: z.number().optional(),
+  free: z.string().max(400).optional(),
 });
 export const passage = z.object({
   id: z.string().max(8),
@@ -31,7 +36,7 @@ export const claim = z.object({
 
 /* A light per-visitor limit. It lives in one server's memory, so it slows abuse rather than stopping it. */
 const hits = new Map<string, number[]>();
-function tooMany(ip: string, limit = 40, windowMs = 10 * 60_000): boolean {
+function tooMany(ip: string, limit = 120, windowMs = 10 * 60_000): boolean {
   const now = Date.now();
   if (hits.size > 5000) hits.clear();
   const recent = (hits.get(ip) ?? []).filter((t) => now - t < windowMs);

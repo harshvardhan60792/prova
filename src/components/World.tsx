@@ -4,21 +4,39 @@ import { useEffect, useRef } from "react";
 import storyTitles from "@/data/story-titles.json";
 import type { PaperWorld } from "@/scene/PaperWorld";
 
-export interface WorldHandle { go(p: number, jump?: boolean): void }
+const STORY = Array.from({ length: 30 }, (_, i) => storyTitles[i % storyTitles.length]);
 
-/** Loads the 3D scene after the page is usable, and hands back a way to move it. */
-export default function World({ papers, best, clear, onReady }: {
-  clear?: boolean;
-  papers?: string[]; best?: number[]; onReady: (w: WorldHandle | null) => void;
+/** Moves the 3D scene. Safe to call before the scene has loaded: it remembers the last request. */
+export class WorldHandle {
+  private p = 0;
+  private scene: PaperWorld | null = null;
+  go(p: number, jump = false) {
+    this.p = p;
+    this.scene?.go(p, jump);
+  }
+  attach(scene: PaperWorld | null) {
+    this.scene = scene;
+    scene?.go(this.p, true);
+  }
+}
+
+/**
+ * The one 3D scene behind the home page and the search. It stays alive between
+ * the two, so starting a search glides on from wherever the visitor was.
+ */
+export default function World({ handle, papers, best, clear }: {
+  handle: WorldHandle; clear: boolean; papers?: string[]; best?: number[];
 }) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<PaperWorld | null>(null);
-  const latest = useRef({ papers, best, onReady });
+  const latest = useRef({ papers, best, clear });
 
   useEffect(() => {
-    latest.current = { papers, best, onReady };
+    latest.current = { papers, best, clear };
     if (papers?.length) world.current?.setPapers(papers.slice(0, 30), best ?? []);
-  }, [papers, best, onReady]);
+    else world.current?.setPapers(STORY, []);
+  }, [papers, best, clear]);
+  useEffect(() => world.current?.setClear(clear), [clear]);
 
   useEffect(() => {
     let gone = false;
@@ -27,16 +45,16 @@ export default function World({ papers, best, clear, onReady }: {
       await readyFont();
       if (gone || !host.current) return;
       try {
+        const { papers, best, clear } = latest.current;
         const w = new PaperWorld(host.current, {
-          titles: storyTitles,
+          titles: STORY,
           still: matchMedia("(prefers-reduced-motion: reduce)").matches,
           small: innerWidth < 700,
           clear,
         });
         world.current = w;
-        const { papers, best, onReady } = latest.current;
         if (papers?.length) w.setPapers(papers.slice(0, 30), best ?? []);
-        onReady(w);
+        handle.attach(w);
         host.current.dataset.ready = "";
       } catch {
         // No WebGL on this device: the words and the app still work without the picture.
@@ -44,12 +62,11 @@ export default function World({ papers, best, clear, onReady }: {
     })();
     return () => {
       gone = true;
-      latest.current.onReady(null);
+      handle.attach(null);
       world.current?.dispose();
       world.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the scene is built once
-  }, []);
+  }, [handle]);
 
   return <div ref={host} className="world" aria-hidden="true" />;
 }

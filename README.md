@@ -10,7 +10,13 @@ AI models often state false things confidently. Prova limits the model to passag
 - **Check a claim** you heard. It looks for evidence for it and against it.
 - **Add your own PDFs** (up to 3). Their text is read in the browser and searched with the published papers, or on its own.
 - **Ask follow-ups** about the same papers. Those answers are checked too.
-- **Copy citations** as plain text or BibTeX, save the report as a PDF, or limit the search to the last five years.
+- **See where the studies stand.** Yes-or-no questions show how many cited studies say yes, no or mixed, with reviews and trials outlined.
+- **Compare the studies** side by side: design, who was studied, the finding, times cited, and a link to the free full text when there is one.
+- **Export** to PDF, Word, a spreadsheet (CSV), Zotero or Mendeley (RIS), BibTeX, or APA references.
+- **Share a report** with a link. The report travels inside the link, so nothing is stored on a server.
+- **Narrow the search** to the last five years, or to reviews and trials only. Retracted papers and study protocols are left out.
+- **Ask in your own language.** The search runs in English and the report comes back in the language you used.
+- **Listen** to the report.
 - **Come back later.** Finished reports are kept in your own browser.
 
 ## How it works
@@ -30,23 +36,24 @@ flowchart LR
 | Step | What happens | Code |
 |---|---|---|
 | Plan | Splits the question into three that papers can answer | `src/lib/agents.ts` |
-| Search | Queries arXiv and Europe PMC, removes duplicates | `src/lib/papers.ts` |
-| Shortlist | Keeps the best few papers for each question, by title meaning and keywords | `src/lib/retrieve.ts` |
+| Search | Queries arXiv and Europe PMC, adds the best-known reviews and trials, removes duplicates and retracted papers | `src/lib/papers.ts` |
+| Shortlist | Keeps the best few papers for each question, by title meaning, keywords and strength of evidence | `src/lib/retrieve.ts` |
 | Chunk | Cuts those abstracts into three-sentence passages that overlap by one | `src/lib/chunk.ts` |
 | Embed | Turns each passage into 512 numbers that stand for its meaning | `src/lib/embed.ts` |
 | Retrieve | Ranks passages by meaning (cosine similarity) and keywords (BM25), then merges both rankings | `src/lib/retrieve.ts` |
 | Write | Writes claims from those passages only, each with passage ids | `src/lib/agents.ts` |
 | Check | A different model gives a verdict and copies out a quote | `src/lib/agents.ts` |
 | Fix | Weak claims are rewritten once and checked again | `src/lib/agents.ts` |
+| Read | Notes each cited study's design, people, finding and position | `src/lib/agents.ts` |
 | Follow up | Searches the same papers again for a new question, then writes and checks | `src/app/api/follow/route.ts` |
 
-Two rules do not depend on AI at all: a claim with no real passage id is rejected, and a "supported" verdict is downgraded if its quote does not appear in the source.
+Three rules do not depend on AI at all. A claim with no real passage id is rejected. A "supported" verdict is downgraded if its quote does not appear in the source, or if the claim contains a number its source does not.
 
 ## The 3D scene
 
 `src/scene/PaperWorld.ts` draws everything with three.js, in real time. There is no video. The whole scene depends on one number, `progress`, from 0 to 5. On the home page, scrolling sets it. During a real search the agents set it, and the sheets carry the titles of the papers that were actually found. It stops drawing when the tab or the scene is out of view, and visitors who ask for reduced motion get still pictures.
 
-The floating panels are `src/components/Glass.tsx`: a frosted, lit pane in every browser, with light bending at the edges in desktop Chrome and Edge.
+To stay smooth, everything is sent to the graphics chip before the first frame, scroll handling does no layout work, and the scene watches its own frame rate and lowers its detail on slower devices.
 
 ## Run it
 
@@ -69,11 +76,12 @@ Import the repository on [Vercel](https://vercel.com/new), add `GROQ_API_KEY` un
 - It reads abstracts of published papers, not the full text. From your own PDFs it reads about the first 55,000 characters, and scanned PDFs do not work.
 - The text of an added PDF is sent to the server and to Groq, so do not add private files.
 - The Checker confirms that a claim matches its passage. It cannot judge whether the study was good.
+- "Where the studies stand" counts only the studies cited in that report. It is not a vote of all research.
 - The Checker is an AI and can be wrong, which is why every claim links to its paper.
 - The visitor limit is kept in one server's memory, so it slows misuse but does not fully stop it.
 
 ## Built with
 
-Next.js, Groq, and the [Universal Sentence Encoder](https://www.npmjs.com/package/@energetic-ai/embeddings) running on the server. Papers come from [arXiv](https://arxiv.org) and [Europe PMC](https://europepmc.org). The 3D scene uses [three.js](https://threejs.org), PDFs are read with [PDF.js](https://mozilla.github.io/pdf.js/), and the report's shredder is from [React Bits](https://reactbits.dev) (licence in `src/vendor/react-bits`).
+Next.js, Groq, and the [Universal Sentence Encoder](https://www.npmjs.com/package/@energetic-ai/embeddings) running on the server. Papers come from [arXiv](https://arxiv.org) and [Europe PMC](https://europepmc.org). The 3D scene uses [three.js](https://threejs.org), PDFs are read with [PDF.js](https://mozilla.github.io/pdf.js/), Word files are made with [docx](https://docx.js.org), scrolling uses [Lenis](https://lenis.darkroom.engineering), and the report's shredder is from [React Bits](https://reactbits.dev) (licence in `src/vendor/react-bits`).
 
 Thank you to arXiv for use of its open access interoperability.
