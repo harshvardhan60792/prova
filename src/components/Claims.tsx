@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Check, Claim, Paper, Passage } from "@/lib/types";
 import Quoted from "./Quoted";
 
-const LABEL = { supported: "Backed by the paper", weak: "Only partly backed", unsupported: "Shredded" } as const;
+const LABEL = { supported: "Verified in source", weak: "Partly supported", unsupported: "Removed" } as const;
 
 export default function ClaimRow({ claim, check, passages, papers, cite, before, active, lead, inline }: {
   claim: Claim; check?: Check; passages: Passage[]; papers: Paper[]; cite: Map<string, number>;
@@ -19,11 +19,11 @@ export default function ClaimRow({ claim, check, passages, papers, cite, before,
       <p><span className="claim-text">{claim.text}</span>{nums.length > 0 && <span className="cites">{nums.map((n) => <span key={n}>{n}</span>)}</span>}</p>
       {check && (
         <>
-          <button className="why" aria-expanded={open} onClick={() => setOpen(!open)}>{LABEL[check.verdict]}{before ? ", after a fix" : ""}</button>
+          <button className="why" aria-expanded={open} onClick={() => setOpen(!open)}>{LABEL[check.verdict]}{before ? ", revised" : ""}</button>
           {open && (
             <div className="evidence">
               <p>{check.reason}</p>
-              {before && <p>First version: <s>{before}</s></p>}
+              {before && <p>Original wording: <s>{before}</s></p>}
               {sources.map((s) => {
                 const paper = papers.find((p) => p.id === s.paperId);
                 return (

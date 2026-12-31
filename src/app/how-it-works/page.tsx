@@ -1,44 +1,40 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Nav from "@/components/Nav";
 import Playground from "@/components/Playground";
 
-export const metadata: Metadata = { title: "How Paper Trail works" };
+export const metadata: Metadata = { title: "How it works. Paper Trail" };
 
 export default function HowItWorks() {
   return (
     <>
-      <header className="bar"><Link className="mark" href="/">Paper Trail</Link><Link href="/">Ask a question</Link></header>
+      <Nav action="Get started" here />
       <main className="explain">
-        <h1>How it works</h1>
-        <p>An AI model on its own answers from what it remembers, and it can make things up. Paper Trail makes it take an open-book exam instead: find the right pages first, then answer only from them. This is called retrieval-augmented generation, or RAG.</p>
+        <h1>Evidence first. Every time.</h1>
+        <p className="intro">Most AI answers from memory. Paper Trail finds the evidence first, then writes only from what it found. The technique is called retrieval-augmented generation, or RAG.</p>
 
-        <h2>What happens to your question</h2>
+        <h2>Four specialists. One report.</h2>
         <ol className="steps">
-          <li><strong>The Planner</strong> splits it into three smaller questions.</li>
-          <li><strong>The Searcher</strong> finds papers on arXiv and Europe PMC, shortlists the best ones, and cuts their abstracts into short passages. It turns every passage into 512 numbers that stand for its meaning, then keeps the passages closest to your question. Keyword matches count too.</li>
-          <li><strong>The Writer</strong> sees only those passages. Every claim must name the ones it used.</li>
-          <li><strong>The Checker</strong>, a different AI model, compares each claim with its passages and must copy out a quote as proof. Ordinary code then confirms the quote is really there.</li>
+          <li><strong>Planner</strong><p>Turns your question into three focused lines of enquiry.</p></li>
+          <li><strong>Searcher</strong><p>Queries arXiv and Europe PMC, then divides the best abstracts into short passages. Each becomes 512 numbers that represent its meaning, so relevance goes beyond matching words.</p></li>
+          <li><strong>Writer</strong><p>Composes the report from the selected passages alone and cites one for every claim.</p></li>
+          <li><strong>Checker</strong><p>A separate AI model tests each claim and must quote its evidence. Code then confirms the quote exists in the source.</p></li>
         </ol>
-        <p>Weak claims go back to the Writer once to be fixed and checked again. Claims with no support are shredded.</p>
+        <p>Partly supported claims are revised once and tested again. Unsupported claims are removed.</p>
 
-        <h2>More you can do</h2>
-        <ul>
-          <li><strong>Check a claim.</strong> Paste something you heard. It looks for evidence for it and against it.</li>
-          <li><strong>Add your own PDFs.</strong> Their text is read in your browser, then searched along with the published papers.</li>
-          <li><strong>Ask a follow-up.</strong> It searches the same papers again and checks the new answer too.</li>
-          <li><strong>Copy citations</strong> as plain text or BibTeX, or save the report as a PDF.</li>
-        </ul>
-
-        <h2>Try the meaning search</h2>
-        <p>This is the same model the Searcher uses. A higher number means closer in meaning, even when the words differ.</p>
+        <h2>See meaning, measured.</h2>
+        <p>Compare any sentences using the same model that powers our search. A higher score means a closer meaning, even when the words are different.</p>
         <Playground />
 
-        <h2>What it cannot do</h2>
-        <ul>
-          <li>It reads abstracts of published papers, not the full text, so it can miss details and limits.</li>
-          <li>The Checker confirms that a claim matches its passage. It cannot tell whether the study itself was good.</li>
-          <li>It reads a small set of papers for each question, not everything published.</li>
+        <h2>Built for real work.</h2>
+        <ul className="features">
+          <li><strong>Fact-check</strong><p>Enter a claim and weigh the evidence for and against it.</p></li>
+          <li><strong>Your documents</strong><p>Add up to three PDFs and search them alongside published studies.</p></li>
+          <li><strong>Follow-ups</strong><p>Go deeper into the same studies. New answers are verified too.</p></li>
+          <li><strong>Export</strong><p>Copy citations, use BibTeX, or save the full report as a PDF.</p></li>
         </ul>
+
+        <h2>Clear about its limits.</h2>
+        <p>Paper Trail reviews the abstracts of published studies, not their full text, and a focused selection rather than everything in print. Verification confirms that a claim matches its source. It does not judge the quality of the study, and it can make mistakes.</p>
       </main>
     </>
   );

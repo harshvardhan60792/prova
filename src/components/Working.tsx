@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Research } from "@/lib/useResearch";
+import Glass from "./Glass";
 import World, { type WorldHandle } from "./World";
 
 /** The same scene as the home page, now showing the real papers of a real search. */
@@ -24,20 +25,23 @@ export default function Working({ r }: { r: Research }) {
   const mine = r.papers.filter((p) => p.source === "Your PDF").length;
   const found = r.papers.length - mine;
   const say = {
-    plan: ["Breaking it into smaller questions", ""],
-    search: ["Searching for papers", "Looking through arXiv and Europe PMC."],
-    read: [found ? `${found} papers found` : "Reading your PDF", "Choosing the passages closest to your question."],
-    write: [`Writing from ${r.passages.length} passages`, `They come from ${best.length} ${best.length === 1 ? "source" : "sources"}. The Writer sees nothing else.`],
+    plan: ["Planning your research", "Breaking your question into focused lines of enquiry."],
+    search: ["Searching the literature", "Querying arXiv and Europe PMC."],
+    read: [found ? `${found} studies found` : "Reading your documents", "Selecting the strongest evidence."],
+    write: ["Writing your report", `Drawing on ${r.passages.length} passages from ${best.length} ${best.length === 1 ? "source" : "sources"}.`],
   }[r.phase as "plan" | "search" | "read" | "write"] ?? ["", ""];
 
   return (
     <>
       <World papers={titles} best={best} onReady={ready} />
       <main className="working">
+       <Glass className="caption">
         <p className="asked">{r.question}</p>
         <h1 role="status">{say[0]}</h1>
         <p>{say[1]}</p>
         {r.plan.length > 0 && (r.phase === "search" || r.phase === "read") && <ul>{r.plan.map((q) => <li key={q.id}>{q.question}</li>)}</ul>}
+        <div className="steps-bar" aria-hidden="true" data-step={["plan", "search", "read", "write"].indexOf(r.phase)}><i /><i /><i /><i /></div>
+       </Glass>
       </main>
     </>
   );

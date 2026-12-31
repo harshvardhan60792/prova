@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { loadReports, storeReports } from "@/lib/library";
 import type { Report } from "@/lib/types";
 import { useResearch } from "@/lib/useResearch";
 import type { AskOptions } from "./Ask";
+import Nav from "./Nav";
 import Reading from "./Reading";
 import Story from "./Story";
 import Working from "./Working";
@@ -23,12 +23,12 @@ export default function Home({ examples }: { examples: Report[] }) {
   const { state, start, open, follow, reset } = useResearch(keep);
 
   const begin = (o: AskOptions) => { setRun((n) => n + 1); scrollTo(0, 0); start(o); };
-  const home = () => { reset(); setAsk((a) => ({ ...a, question: "" })); scrollTo(0, 0); };
+  const home = () => { reset(); setAsk((a) => ({ ...a, question: "" })); scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); setTimeout(() => document.getElementById("q1")?.focus({ preventScroll: true }), 50); };
   const { phase } = state;
 
   return (
     <>
-      <header className="bar"><button className="mark" onClick={home}>Paper Trail</button><Link href="/how-it-works">How it works</Link></header>
+      <Nav onHome={home} action={phase === "idle" ? "Get started" : "New question"} />
       {phase === "idle" ? (
         <Story
           value={ask} onChange={setAsk} onStart={begin} saved={saved.length ? saved : examples}
@@ -39,10 +39,10 @@ export default function Home({ examples }: { examples: Report[] }) {
         <main className="failed" role="alert">
           <h1>{state.error}</h1>
           <button className="btn" onClick={() => begin(ask)}>Try again</button>
-          <button className="btn plain" onClick={reset}>Change the question</button>
+          <button className="btn plain" onClick={reset}>Edit question</button>
         </main>
       ) : state.draft ? (
-        <Reading key={run} r={state} onReset={home} onFollow={follow} />
+        <Reading key={run} r={state} onFollow={follow} />
       ) : (
         <Working key={run} r={state} />
       )}

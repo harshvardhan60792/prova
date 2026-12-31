@@ -1,16 +1,16 @@
 import type { Metadata, Viewport } from "next";
-import { Familjen_Grotesk, Literata } from "next/font/google";
+import { Inter, Literata } from "next/font/google";
 import "./globals.css";
 
-const ui = Familjen_Grotesk({ variable: "--font-ui", subsets: ["latin"] });
+const ui = Inter({ variable: "--font-ui", subsets: ["latin"] });
 const read = Literata({ variable: "--font-read", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Paper Trail: research answers that show their papers",
+  title: "Paper Trail. Research you can verify.",
   description:
-    "Four AI agents read real research, write a short report, then shred every claim the papers do not back.",
+    "Clear answers from published studies, with every claim traced to its source and independently verified.",
 };
-export const viewport: Viewport = { themeColor: "#1f3d33" };
+export const viewport: Viewport = { themeColor: "#e6e6ea" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

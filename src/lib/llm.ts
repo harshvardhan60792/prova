@@ -33,7 +33,7 @@ export async function askJson<T>(opts: {
   maxTokens: number;
 }): Promise<T> {
   const key = process.env.GROQ_API_KEY;
-  if (!key) throw new AppError("The AI is not connected yet. The site owner needs to add a Groq key.", 503);
+  if (!key) throw new AppError("Research is not available yet. The site owner needs to add a Groq API key.", 503);
 
   let waited = 0;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -57,7 +57,7 @@ export async function askJson<T>(opts: {
     if (res.status === 429) {
       const seconds = Math.ceil(Number(res.headers.get("retry-after")) || 15);
       if (seconds > 45 || waited + seconds > 90) {
-        throw new AppError("The free AI limit is used up for now. Try again later.", 429, seconds);
+        throw new AppError("Paper Trail is at capacity. Please try again later.", 429, seconds);
       }
       waited += seconds;
       await sleep(seconds * 1000);
@@ -77,5 +77,5 @@ export async function askJson<T>(opts: {
       console.error("Unusable model output, attempt", attempt + 1);
     }
   }
-  throw new AppError("The AI gave an answer we could not use. Try again.", 502);
+  throw new AppError("The response could not be completed. Please try again.", 502);
 }

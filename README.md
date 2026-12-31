@@ -1,6 +1,6 @@
 # Paper Trail
 
-Ask a question. Four AI agents find real research papers, write a short report from them, then check every claim against its source. Claims the papers do not back go through a shredder.
+**Research you can verify.** Ask a question and get a clear answer from published studies, with every claim traced to its source. A second AI model tests each claim, and anything unsupported is shredded.
 
 AI models often state false things confidently. Paper Trail limits the model to passages it has just looked up, makes it name a source for each claim, and has a second model check the first.
 
@@ -44,7 +44,9 @@ Two rules do not depend on AI at all: a claim with no real passage id is rejecte
 
 ## The 3D scene
 
-`src/scene/PaperWorld.ts` draws everything with three.js, in real time. There is no video. The whole scene depends on one number, `progress`, from 0 to 5. On the home page, scrolling sets it. During a real search the agents set it, and the sheets carry the titles of the papers that were actually found. It stops drawing when nothing moves, and visitors who ask for reduced motion get still pictures.
+`src/scene/PaperWorld.ts` draws everything with three.js, in real time. There is no video. The whole scene depends on one number, `progress`, from 0 to 5. On the home page, scrolling sets it. During a real search the agents set it, and the sheets carry the titles of the papers that were actually found. It stops drawing when the tab or the scene is out of view, and visitors who ask for reduced motion get still pictures.
+
+The floating panels are `src/components/Glass.tsx`: a frosted, lit pane in every browser, with light bending at the edges in desktop Chrome and Edge.
 
 ## Run it
 

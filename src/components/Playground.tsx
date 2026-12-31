@@ -33,7 +33,7 @@ export default function Playground() {
           {scores && <span className="score" style={{ "--s": Math.max(0.03, scores[i]) } as React.CSSProperties}><b>{scores[i].toFixed(2)}</b></span>}
         </label>
       ))}
-      <button className="btn" disabled={state === "busy"}>{state === "busy" ? "Comparing" : "Compare meanings"}</button>
+      <button className="btn" disabled={state === "busy"}>{state === "busy" ? "Comparing" : "Compare"}</button>
       {state && state !== "busy" && <p role="alert">{state}</p>}
     </form>
   );

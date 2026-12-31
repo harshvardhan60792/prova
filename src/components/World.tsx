@@ -7,7 +7,8 @@ import type { PaperWorld } from "@/scene/PaperWorld";
 export interface WorldHandle { go(p: number, jump?: boolean): void }
 
 /** Loads the 3D scene after the page is usable, and hands back a way to move it. */
-export default function World({ papers, best, onReady }: {
+export default function World({ papers, best, clear, onReady }: {
+  clear?: boolean;
   papers?: string[]; best?: number[]; onReady: (w: WorldHandle | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -30,6 +31,7 @@ export default function World({ papers, best, onReady }: {
           titles: storyTitles,
           still: matchMedia("(prefers-reduced-motion: reduce)").matches,
           small: innerWidth < 700,
+          clear,
         });
         world.current = w;
         const { papers, best, onReady } = latest.current;
@@ -46,6 +48,7 @@ export default function World({ papers, best, onReady }: {
       world.current?.dispose();
       world.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the scene is built once
   }, []);
 
   return <div ref={host} className="world" aria-hidden="true" />;

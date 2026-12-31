@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CANARY, GROUND, INK, pageTexture, PINK, textTexture } from "./textures";
+import { type Palette, pageTexture, readPalette, textTexture } from "./textures";
 
 /**
  * One scene, a pure function of `progress`:
@@ -39,7 +39,7 @@ const between = (a: Pose, b: Pose, t: number): Pose => ({
   rx: mix(a.rx, b.rx, t), ry: mix(a.ry, b.ry, t), rz: mix(a.rz, b.rz, t), s: mix(a.s, b.s, t),
 });
 
-export interface WorldOptions { titles: string[]; best?: number[]; still?: boolean; small?: boolean }
+export interface WorldOptions { titles: string[]; best?: number[]; still?: boolean; small?: boolean; /** Leave room for a headline in the middle of the opening. */ clear?: boolean }
 
 const CLAIMS = [
   "Naps after study were linked to better recall.",
@@ -70,11 +70,14 @@ export class PaperWorld {
   private scan!: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private machine = new THREE.Group();
   private strips: THREE.Mesh[] = [];
+  private raw: Pose[] = [];
   private cloud: Pose[] = [];
+  private size = { w: 1, h: 1 };
   private slot: number[] = [];
   private count = FOUND;
   private picked = BEST;
   private pointer = { x: 0, y: 0, cx: 0, cy: 0 };
+  private colors: Palette;
   private wide = true;
   private pull = 1;
   private observer: ResizeObserver;
@@ -82,6 +85,7 @@ export class PaperWorld {
   private tmp = new THREE.Object3D();
 
   constructor(private host: HTMLElement, private opts: WorldOptions) {
+    this.colors = readPalette(host);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, opts.small ? 1.75 : 2));
     this.renderer.shadowMap.enabled = !opts.small;
@@ -89,11 +93,11 @@ export class PaperWorld {
     this.renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
     host.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color(GROUND);
-    this.fog = new THREE.Fog(GROUND, 15, 36);
+    this.scene.background = new THREE.Color(this.colors.ground);
+    this.fog = new THREE.Fog(this.colors.ground, 15, 36);
     this.scene.fog = this.fog;
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#b9c9c0", 2.1), this.stage);
-    const sun = new THREE.DirectionalLight("#fff6dc", 2.2);
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#d9d9e2", 2.1), this.stage);
+    const sun = new THREE.DirectionalLight("#fffaf0", 2.2);
     sun.position.set(-5, 8, 11);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1536, 1536);
@@ -170,7 +174,7 @@ export class PaperWorld {
       const m = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ map: pageTexture(titles[i % titles.length], i + 1), roughness: 0.85, side: THREE.DoubleSide }));
       m.castShadow = m.receiveShadow = true;
       this.sheets.push(m);
-      this.cloud.push(scatter(i));
+      this.raw.push(scatter(i));
       this.stage.add(m);
     }
     this.rank(this.opts.best);
@@ -185,7 +189,7 @@ export class PaperWorld {
       );
       mesh.castShadow = true;
       mesh.frustumCulled = false;
-      mesh.userData.poses = Array.from({ length: each }, (_, i) => {
+      mesh.userData.raw = Array.from({ length: each }, (_, i) => {
         const q = scatter(i * 4 + k + 31);
         return { ...q, x: q.x * 1.25, y: q.y * 1.2, z: q.z - 5 };
       });
@@ -194,7 +198,7 @@ export class PaperWorld {
     }
 
     const bar = new THREE.PlaneGeometry(1, 1);
-    const canary = new THREE.MeshStandardMaterial({ color: CANARY, emissive: CANARY, emissiveIntensity: 0.22, roughness: 0.7, side: THREE.DoubleSide });
+    const canary = new THREE.MeshStandardMaterial({ color: this.colors.evidence, emissive: this.colors.evidence, emissiveIntensity: 0.22, roughness: 0.7, side: THREE.DoubleSide });
     for (let i = 0; i < BEST; i++) {
       const m = new THREE.Mesh(bar, canary);
       m.castShadow = true;
@@ -224,7 +228,7 @@ export class PaperWorld {
       t.renderOrder = 2;
       const geo = new THREE.PlaneGeometry(RW - 0.44, 0.6);
       geo.translate((RW - 0.44) / 2, 0, 0); // grow from the left, like a marker stroke
-      const mark = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: CANARY, toneMapped: false }));
+      const mark = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: this.colors.evidence, toneMapped: false }));
       mark.position.set(-(RW - 0.44) / 2, claimY(i), 0.026);
       this.claims.push({ text: t, mark });
       this.report.add(t, mark);
@@ -232,7 +236,7 @@ export class PaperWorld {
 
     this.scan = new THREE.Mesh(
       new THREE.PlaneGeometry(RW + 0.3, 0.05),
-      new THREE.MeshBasicMaterial({ color: "#2f7a5f", transparent: true, toneMapped: false }),
+      new THREE.MeshBasicMaterial({ color: "#77777f", transparent: true, toneMapped: false }),
     );
     this.scan.position.z = 0.09;
     this.report.add(this.scan);
@@ -240,12 +244,12 @@ export class PaperWorld {
   }
 
   private buildMachine() {
-    const body = new THREE.MeshStandardMaterial({ color: "#101c18", roughness: 0.45, metalness: 0.1 });
+    const body = new THREE.MeshStandardMaterial({ color: this.colors.machine, roughness: 0.45, metalness: 0.1 });
     const front = new THREE.Mesh(new THREE.BoxGeometry(4, 0.56, 0.34), body);
     front.position.z = 0.27;
     const back = new THREE.Mesh(new THREE.BoxGeometry(4, 0.56, 0.34), body);
     back.position.z = -0.27;
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.03, 0.05), new THREE.MeshBasicMaterial({ color: PINK, toneMapped: false }));
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.03, 0.05), new THREE.MeshBasicMaterial({ color: this.colors.reject, toneMapped: false }));
     lip.position.set(0, 0.275, 0.12);
     const ends = [-1.94, 1.94].map((x) => {
       const e = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 0.9), body);
@@ -259,7 +263,7 @@ export class PaperWorld {
     // The false claim is 18 strips from the start. They only come apart below the blades.
     const n = 18;
     const w = RW - 0.44;
-    const map = textTexture(CLAIMS[BAD], w, 0.6, { size: 0.195, weight: 500, fill: PINK, pad: 0.08 });
+    const map = textTexture(CLAIMS[BAD], w, 0.6, { size: 0.195, weight: 500, fill: this.colors.reject, pad: 0.08 });
     const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide });
     for (let i = 0; i < n; i++) {
       const g = new THREE.PlaneGeometry(w / n, 0.6, 1, 10);
@@ -286,14 +290,28 @@ export class PaperWorld {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // Words sit on the left on wide screens and on top on tall ones, so the action moves aside.
-    if (this.wide) this.camera.setViewOffset(w, h, -w * 0.2, 0, w, h);
-    else this.camera.setViewOffset(w, h, 0, -h * 0.17, w, h);
-    this.pull = this.wide ? 1 : clamp(0.92 / (w / h), 1, 1.95);
-    this.camera.updateProjectionMatrix();
+    this.size = { w, h };
+    this.pull = this.wide ? 1 : clamp(1.04 / (w / h), 1, 2.25);
+    this.cloud = this.raw.map(this.part);
+    for (const mesh of this.crowd) mesh.userData.poses = (mesh.userData.raw as Pose[]).map(this.part);
     this.fog.near = 15 * this.pull;
     this.fog.far = 36 * (0.4 + 0.6 * this.pull);
     this.draw();
   }
+
+  /** Moves opening papers out from behind the headline, whatever the screen's shape. */
+  private part = (q: Pose): Pose => {
+    if (!this.opts.clear) return q;
+    const h = Math.tan((16 * Math.PI) / 180) * (SHOTS[0][2] * this.pull - q.z);
+    const w = h * this.camera.aspect;
+    const [cy, rx, ry] = this.wide ? [0.3, 0.66, 0.5] : [0.42, 1.15, 0.5];
+    const dx = q.x / w / rx;
+    const dy = (q.y / h - cy) / ry;
+    const r = Math.hypot(dx, dy) || 0.01;
+    if (r >= 1.25) return q;
+    const k = (1.02 + r * 0.28) / r;
+    return { ...q, x: dx * k * rx * w, y: (dy * k * ry + cy) * h };
+  };
 
   private place(o: THREE.Object3D, q: Pose) {
     o.position.set(q.x, q.y, q.z);
@@ -304,6 +322,8 @@ export class PaperWorld {
   private update() {
     const p = this.progress;
     const t = this.clock;
+    // Everything hangs in the air a little, except while the slip is lined up with the shredder.
+    const hover = (n: number) => Math.sin(t * 0.7 + n * 1.7) * 0.04;
     const drift = 1 - span(p, 0.1, 0.9);
 
     // Both grids stay centred however many papers there are.
@@ -330,6 +350,7 @@ export class PaperWorld {
       } else {
         q = between(q, pose(bow * 3, -9 - row, -24, 1.2, bow * 0.5, bow * 0.3), span(p, 1.05 + late * 0.7, 1.7));
       }
+      q.y += hover(i) * span(p, 0.6, 1);
       this.place(m, q);
       if (m.userData.used !== false) m.visible = p < 2.9 && (k >= 0 || p < 1.72);
     });
@@ -357,8 +378,9 @@ export class PaperWorld {
     const lift = mix(mix(0, 1.0, check), 0, end);
     const size = mix(mix(1.14, 0.9, check), 1.16, end);
     this.report.visible = rise > 0.001;
-    this.report.position.set(0, mix(-8, lift, rise), 0.3);
-    this.report.rotation.set(mix(-0.7, 0, rise), mix(0, -0.2, end), mix(0.1, 0, rise) + end * 0.025);
+    const loose = 1 - span(p, 2.98, 3.1) + end;
+    this.report.position.set(0, mix(-8, lift, rise) + hover(0) * 1.4 * loose * rise, 0.3);
+    this.report.rotation.set(mix(-0.7, 0, rise) + hover(1) * 0.25 * loose, mix(0, -0.2, end) + hover(2) * 0.5 * loose, mix(0.1, 0, rise) + end * 0.025);
     this.report.scale.setScalar(size);
 
     const spots = CLAIMS.length;
@@ -373,7 +395,7 @@ export class PaperWorld {
       const third = Math.floor(i / spots);
       const c4 = i % bCols - (bCols - 1) / 2;
       const sx = c4 * 1.42;
-      const sy = ((bRows - 1) / 2 - Math.floor(i / bCols)) * 1.86 - 0.18 - (i % 3) * 0.12;
+      const sy = ((bRows - 1) / 2 - Math.floor(i / bCols)) * 1.86 - 0.18 - (i % 3) * 0.12 + hover(sheet);
       const settle = span(p, 2.74, 2.95);
       const held = lit * (1 - settle);
       const arc = Math.sin(fly * Math.PI);
@@ -435,6 +457,11 @@ export class PaperWorld {
       m.scale.setScalar(slipS);
     });
 
+    // The opening is centred. After that the action leans away from the caption.
+    const aside = span(p, 0.1, 0.85);
+    const { w, h } = this.size;
+    if (this.wide) this.camera.setViewOffset(w, h, -w * 0.15 * aside, 0, w, h);
+    else this.camera.setViewOffset(w, h, 0, h * 0.13 * aside, w, h);
     this.stage.rotation.y = shot(p, 3) + this.pointer.cx * 0.05;
     this.stage.rotation.x = shot(p, 4) + this.pointer.cy * 0.03;
     this.camera.position.set(0, shot(p, 1) * (this.wide ? 1 : 0.62), shot(p, 2) * this.pull);
@@ -462,12 +489,9 @@ export class PaperWorld {
     this.pointer.cx += (this.pointer.x - this.pointer.cx) * (1 - Math.exp(-dt * 3));
     this.pointer.cy += (this.pointer.y - this.pointer.cy) * (1 - Math.exp(-dt * 3));
     this.draw();
-    // Rest when nothing moves: only the opening has papers that keep drifting.
+    // Reduced motion: rest as soon as the scene has arrived.
     const settled = this.progress === this.target && Math.abs(this.pointer.x - this.pointer.cx) + Math.abs(this.pointer.y - this.pointer.cy) < 0.002;
-    if (settled && (this.opts.still || this.progress > 0.95)) {
-      if (!this.opts.still && !this.opts.small) addEventListener("pointermove", this.run, { once: true, passive: true });
-      return;
-    }
+    if (settled && this.opts.still) return;
     if (this.visible && !document.hidden) this.raf = requestAnimationFrame(this.tick);
   };
 
@@ -478,7 +502,6 @@ export class PaperWorld {
     this.watcher.disconnect();
     document.removeEventListener("visibilitychange", this.run);
     removeEventListener("pointermove", this.onPointer);
-    removeEventListener("pointermove", this.run);
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();

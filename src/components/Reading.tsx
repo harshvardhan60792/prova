@@ -5,10 +5,11 @@ import { bibtex, plainCitation } from "@/lib/cite";
 import { savePdf } from "@/lib/pdf";
 import { allClaims, type Research } from "@/lib/useResearch";
 import ClaimRow from "./Claims";
+import Glass from "./Glass";
 import Pages from "./Pages";
 import Shred from "./Shred";
 
-export default function Reading({ r, onReset, onFollow }: { r: Research; onReset: () => void; onFollow: (q: string) => void }) {
+export default function Reading({ r, onFollow }: { r: Research; onFollow: (q: string) => void }) {
   const draft = r.draft!;
   const sheet = useRef<HTMLElement>(null);
   const [gone, setGone] = useState<string[]>([]);
@@ -70,7 +71,7 @@ export default function Reading({ r, onReset, onFollow }: { r: Research; onReset
       await navigator.clipboard.writeText(leaves.map((l) => f(l.paper)).join("\n\n"));
       setCopied(`${kind} copied`);
     } catch {
-      setCopied("Your browser blocked copying. The papers are also in the PDF.");
+      setCopied("Copying is blocked by your browser. Save the PDF for the full source list.");
     }
   };
 
@@ -82,9 +83,9 @@ export default function Reading({ r, onReset, onFollow }: { r: Research; onReset
         <h1>{draft.title}</h1>
         <ClaimRow {...row} lead claim={draft.answer} check={r.checks[draft.answer.id]} before={r.revised[draft.answer.id]} active={active === draft.answer.id} />
         <p className="tally" role="status">
-          {r.phase === "check" ? `Checking claim ${Math.min(claims.length, Object.keys(r.checks).length + 1)} of ${claims.length}`
-            : r.phase === "fix" ? "Rewriting the weak claims and checking them again"
-            : `${good} of ${claims.length} claims are backed by a paper. ${rejected.length ? `${rejected.length} shredded.` : "None had to be shredded."}`}
+          {r.phase === "check" ? `Verifying claim ${Math.min(claims.length, Object.keys(r.checks).length + 1)} of ${claims.length}`
+            : r.phase === "fix" ? "Refining partly supported claims"
+            : `${good} of ${claims.length} claims verified.${rejected.length ? ` ${rejected.length} removed.` : ""}`}
         </p>
         {draft.sections.map((s) => kept(s.claims) && (
           <section key={s.subQuestionId + s.heading}>
@@ -97,33 +98,33 @@ export default function Reading({ r, onReset, onFollow }: { r: Research; onReset
           <section key={i} className="follow">
             <h2>{f.question}</h2>
             {f.claims.map((c) => <ClaimRow key={c.id} inline claim={c} check={f.checks.find((k) => k.claimId === c.id)} passages={f.passages} papers={r.papers} cite={cite} />)}
-            {f.checks.every((c) => c.verdict === "unsupported") && <p>These papers do not give an answer that holds up.</p>}
+            {f.checks.every((c) => c.verdict === "unsupported") && <p>These studies do not provide a supported answer.</p>}
           </section>
         ))}
 
         {!checking && (
           <>
             <form className="more" onSubmit={(e) => { e.preventDefault(); if (ask.trim().length > 7 && !r.following) { onFollow(ask.trim()); setAsk(""); } }}>
-              <label htmlFor="more">Ask these papers something else</label>
-              <div><input id="more" value={ask} maxLength={300} onChange={(e) => setAsk(e.target.value)} placeholder="How many people did they test?" /><button className="btn" disabled={r.following || ask.trim().length < 8}>{r.following ? "Reading" : "Ask"}</button></div>
+              <label htmlFor="more">Ask a follow-up</label>
+              <div><input id="more" value={ask} maxLength={300} onChange={(e) => setAsk(e.target.value)} placeholder="How large were these studies?" /><button className="btn" disabled={r.following || ask.trim().length < 8}>{r.following ? "Researching" : "Ask"}</button></div>
               <p role="status">{r.followError}</p>
             </form>
             {rejected.length > 0 && (
-              <details><summary>What was shredded, and why</summary>
+              <details><summary>Removed claims</summary>
                 <ul>{rejected.map((c) => <li key={c.id}><s>{c.text}</s><br />{r.checks[c.id].reason}</li>)}</ul>
               </details>
             )}
-            <details><summary>How the passages were chosen</summary>
-              <p>Meaning is how close a passage is to the question, from 0 to 1. Keywords is its place when ranked by matching words.</p>
+            <details><summary>How evidence was selected</summary>
+              <p>Meaning scores how closely a passage relates to the question, from 0 to 1. Keyword rank is its position when passages are ordered by matching terms.</p>
               {r.plan.map((q) => (
                 <div key={q.id} className="scores"><h3>{q.question}</h3>
-                  <table><thead><tr><th>Source</th><th>Meaning</th><th>Keywords</th></tr></thead><tbody>
+                  <table><thead><tr><th>Source</th><th>Meaning</th><th>Keyword rank</th></tr></thead><tbody>
                     {r.passages.filter((p) => p.subQuestionId === q.id).map((p) => <tr key={p.id}><td>{r.papers.find((x) => x.id === p.paperId)?.title}</td><td>{p.similarity.toFixed(2)}</td><td>{p.keywordRank ?? "None"}</td></tr>)}
                   </tbody></table>
                 </div>
               ))}
             </details>
-            <p className="limits">{r.note} Paper Trail reads abstracts, not full papers, and its Checker is an AI that can be wrong. Open the papers before you rely on this.</p>
+            <p className="limits">{r.note} Paper Trail reviews the abstracts of published studies. AI verification can make mistakes, so consult the original study before relying on a result.</p>
           </>
         )}
       </article>
@@ -140,13 +141,12 @@ export default function Reading({ r, onReset, onFollow }: { r: Research; onReset
       </aside>
 
       {!checking && (
-        <div className="tools">
-          <button className="btn" onClick={() => savePdf(r.question, draft, r.checks, r.papers, r.passages, cite)}>Save as PDF</button>
+        <Glass className="tools">
+          <button className="btn" onClick={() => savePdf(r.question, draft, r.checks, r.papers, r.passages, cite)}>Save PDF</button>
           <button onClick={() => copy("Citations")}>Copy citations</button>
-          <button onClick={() => copy("BibTeX")}>Copy BibTeX</button>
-          <button onClick={onReset}>New question</button>
+          <button onClick={() => copy("BibTeX")}>BibTeX</button>
           <span role="status">{copied}</span>
-        </div>
+        </Glass>
       )}
     </main>
   );

@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { Report } from "@/lib/types";
 import Ask, { type AskOptions } from "./Ask";
+import Glass from "./Glass";
 import World, { type WorldHandle } from "./World";
 
 const STEPS = [
-  ["It searches real research", "Your question becomes three smaller ones. Each goes to arXiv and Europe PMC, and up to thirty papers come back."],
-  ["It keeps the lines that matter", "The best twelve passages stay. They are chosen by meaning, not just matching words. The rest are dropped."],
-  ["It writes from those lines only", "Every sentence must point to the passage it came from. Nothing comes from the AI's memory."],
-  ["Then it checks its own work", "A second AI compares each claim with its source. If the papers do not back it, it goes in the shredder."],
+  ["Millions of papers. One question.", "Paper Trail searches arXiv and Europe PMC in seconds and brings the most relevant studies together."],
+  ["Only the strongest evidence.", "Every passage is ranked by meaning, not just keywords. The twelve most relevant move forward."],
+  ["Written from the source.", "Your report is composed from those passages alone, with every claim linked to the study behind it."],
+  ["No evidence. No place in your report.", "A second, independent AI model tests each claim against its source. Anything unsupported is shredded."],
 ] as const;
 
 export default function Story({ value, onChange, onStart, saved, onOpen, onDelete }: {
@@ -43,16 +44,16 @@ export default function Story({ value, onChange, onStart, saved, onOpen, onDelet
 
   return (
     <>
-      <World onReady={ready} />
+      <World clear onReady={ready} />
       <main className="story" ref={root}>
         <section className="first">
           <div>
-            <h1>Answers that show their papers</h1>
-            <p>Ask anything research can answer. Paper Trail reads the studies, writes a short report, and shreds whatever it cannot prove.</p>
+            <h1>Research you can verify.</h1>
+            <p>Ask a question. Get a clear answer from published studies, with every claim traced to its source.</p>
             <Ask id="q1" value={value} onChange={onChange} onStart={onStart} />
             {saved.length > 0 && (
               <div className="saved">
-                <h2>Your reports</h2>
+                <h2>Recent reports</h2>
                 <ul>{saved.slice(0, 5).map((r) => (
                   <li key={r.createdAt}><button onClick={() => onOpen(r)}>{r.question}</button><button className="del" aria-label={`Delete ${r.question}`} onClick={() => onDelete(r)}>Delete</button></li>
                 ))}</ul>
@@ -60,12 +61,15 @@ export default function Story({ value, onChange, onStart, saved, onOpen, onDelet
             )}
           </div>
         </section>
-        {STEPS.map(([h, t]) => <section key={h}><div><h2>{h}</h2><p>{t}</p></div></section>)}
+        {STEPS.map(([h, t]) => <section key={h}><Glass className="caption"><h2>{h}</h2><p>{t}</p></Glass></section>)}
         <section className="last">
           <div>
-            <h2>What is left, you can trace</h2>
-            <p>Open any claim and see the exact words behind it. Then ask a follow-up, copy the citations, or save it as a PDF.</p>
-            <Ask id="q2" value={value} onChange={onChange} onStart={onStart} />
+            <Ask id="q2" value={value} onChange={onChange} onStart={onStart}>
+              <div className="closing">
+            <h2>See the proof for yourself.</h2>
+            <p>Open any claim to read the exact words behind it. Ask follow-ups, export citations, and save your report as a PDF.</p>
+              </div>
+            </Ask>
           </div>
         </section>
       </main>

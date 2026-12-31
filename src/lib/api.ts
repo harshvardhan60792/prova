@@ -44,7 +44,7 @@ export function handler<S extends z.ZodType>(schema: S, run: (body: z.infer<S>) 
   return async (req: Request) => {
     try {
       const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-      if (tooMany(ip)) throw new AppError("That is a lot of questions. Wait ten minutes and try again.", 429);
+      if (tooMany(ip)) throw new AppError("You have reached the request limit. Please try again in ten minutes.", 429);
       const parsed = schema.safeParse(await req.json().catch(() => null));
       if (!parsed.success) throw new AppError(parsed.error.issues[0]?.message ?? "Bad request.", 400);
       return Response.json(await run(parsed.data));
@@ -53,7 +53,7 @@ export function handler<S extends z.ZodType>(schema: S, run: (body: z.infer<S>) 
         return Response.json({ error: e.message, retryAfter: e.retryAfter }, { status: e.status });
       }
       console.error(e);
-      return Response.json({ error: "Something broke on our side. Try again." }, { status: 500 });
+      return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
     }
   };
 }

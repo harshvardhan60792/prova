@@ -36,8 +36,8 @@ async function call<T>(path: string, body: unknown, signal: AbortSignal): Promis
     body: JSON.stringify(body),
     signal,
   });
-  const data = await res.json().catch(() => ({ error: "The server did not answer properly. Try again." }));
-  if (!res.ok) throw new Error(data.error ?? "Something broke. Try again.");
+  const data = await res.json().catch(() => ({ error: "The service is temporarily unavailable. Please try again." }));
+  if (!res.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
   return data as T;
 }
 
@@ -105,7 +105,7 @@ export function useResearch(onSave: (r: Report) => void) {
     try {
       const { plan } = await call<{ plan: SubQuestion[] }>("plan", { question, mode }, signal);
       if (!plan.length) {
-        set({ phase: "error", error: "That is not something research papers can answer. Try a question about how or why something works." });
+        set({ phase: "error", error: "This one is outside published research. Try a question about how or why something works." });
         return;
       }
       set({ plan, phase: searching ? "search" : "read", papers: searching ? [] : pdfs });
@@ -117,24 +117,24 @@ export function useResearch(onSave: (r: Report) => void) {
       if (!papers.length) {
         set({
           phase: "error",
-          error: problems.length ? `${problems.join(" and ")} did not answer. Try again in a minute.` : `No papers matched. Try more common words${recent ? ", or include older papers" : ""}.`,
+          error: problems.length ? `${problems.join(" and ")} is not responding. Please try again in a minute.` : `No matching studies. Try broader terms${recent ? ", or include older research" : ""}.`,
         });
         return;
       }
-      set({ papers, phase: "read", note: problems.length ? `${problems.join(" and ")} did not answer, so this uses the other source.` : "" });
+      set({ papers, phase: "read", note: problems.length ? `${problems.join(" and ")} was unavailable, so this report uses the remaining source.` : "" });
 
       const [found] = await Promise.all([
         call<{ passages: Passage[]; chunkCount: number }>("retrieve", { plan, papers }, signal),
         wait(2400, signal), // long enough for the papers to line up
       ]);
-      if (!found.passages.length) throw new Error("The papers had no text we could use. Try another question.");
+      if (!found.passages.length) throw new Error("The studies found had no usable text. Please try another question.");
       set({ ...found, phase: "write" });
 
       const [{ draft }] = await Promise.all([
         call<{ draft: Draft }>("write", { question, mode, plan, papers: strip(papers), passages: found.passages }, signal),
         wait(2600, signal),
       ]);
-      if (!draft.sections.length) throw new Error("The Writer found nothing to say from these papers. Try another question.");
+      if (!draft.sections.length) throw new Error("These studies do not answer the question. Try rephrasing it.");
       set({ draft, phase: "check" });
 
       const first = await call<{ checks: Check[] }>("check", { claims: allClaims(draft), passages: found.passages }, signal);
@@ -164,7 +164,7 @@ export function useResearch(onSave: (r: Report) => void) {
       set({ phase: "done" });
     } catch (e) {
       if (signal.aborted) return;
-      const message = e instanceof TypeError ? "No connection to the server. Check your internet and try again." : (e as Error).message;
+      const message = e instanceof TypeError ? "You appear to be offline. Check your connection and try again." : (e as Error).message;
       set({ phase: "error", error: message });
     }
   }, [begin]);

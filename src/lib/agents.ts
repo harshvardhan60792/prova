@@ -123,17 +123,17 @@ export function quoteExists(quote: string, passages: Passage[]): boolean {
 /** Plain-code rules on top of the AI's opinion, because the Checker is an AI too. */
 export function settleVerdict(claim: Claim, ai: Omit<Check, "claimId"> | undefined, sources: Passage[]): Check {
   if (!sources.length) {
-    return { claimId: claim.id, verdict: "unsupported", reason: "The Writer gave no real source for this.", quote: "" };
+    return { claimId: claim.id, verdict: "unsupported", reason: "No valid source was cited.", quote: "" };
   }
   if (!ai) {
-    return { claimId: claim.id, verdict: "weak", reason: "The Checker did not reach a decision on this.", quote: "" };
+    return { claimId: claim.id, verdict: "weak", reason: "Verification was inconclusive.", quote: "" };
   }
   const real = quoteExists(ai.quote, sources);
   if (ai.verdict === "supported" && !real) {
     return {
       claimId: claim.id,
       verdict: "weak",
-      reason: "The Checker agreed, but the quote it gave is not in the source.",
+      reason: "The supporting quote could not be found in the source.",
       quote: "",
     };
   }
