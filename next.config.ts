@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/retrieve": ["./node_modules/@energetic-ai/**/dist/**/*"],
     "/api/similarity": ["./node_modules/@energetic-ai/**/dist/**/*"],
+    "/api/follow": ["./node_modules/@energetic-ai/**/dist/**/*"],
   },
 };
 
