@@ -1,0 +1,516 @@
+import * as THREE from "three";
+import { type Palette, pageTexture, readPalette, textTexture } from "./textures";
+
+/**
+ * One scene, a pure function of `progress`:
+ *   0 papers everywhere   1 thirty found   2 the best, useful lines lit
+ *   3 lines become a report   4 checked, one claim shredded   5 finished
+ * Scrolling drives it on the home page. The agents drive it during real work.
+ */
+const FOUND = 30;
+const BEST = 12;
+const SW = 1;
+const SH = 1.4;
+const RW = 3.5;
+const RH = 4.7;
+
+const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = (x: number) => { const t = clamp(x); return t * t * t * (t * (t * 6 - 15) + 10); };
+const span = (p: number, a: number, b: number) => ease((p - a) / (b - a));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Camera path: [progress, height, distance, turn, tilt]. Between keys it glides. */
+const SHOTS = [
+  [0, 0, 14, 0, 0], [0.9, 0, 13.6, -0.36, 0.02], [1.35, 0, 11.6, -0.12, 0], [1.95, 0, 10, 0.3, 0.02], [2.3, 0, 10.4, 0.05, 0],
+  [2.95, 0, 10.4, -0.24, 0.03], [3.42, 0.7, 9.6, -0.1, 0.04], [3.72, -1.7, 8.6, 0.24, 0.2], [4.25, -2.9, 8.8, 0.3, 0.16], [4.9, 0, 10.6, 0, 0], [5, 0, 10.6, 0, 0],
+];
+function shot(p: number, k: number): number {
+  const i = Math.max(0, SHOTS.findIndex((s, n) => n < SHOTS.length - 1 && p <= SHOTS[n + 1][0]));
+  const a = SHOTS[i];
+  const b = SHOTS[i + 1];
+  const t = clamp((p - a[0]) / (b[0] - a[0]));
+  return mix(a[k], b[k], t * t * (3 - 2 * t));
+}
+
+interface Pose { x: number; y: number; z: number; rx: number; ry: number; rz: number; s: number }
+const pose = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, s = 1): Pose => ({ x, y, z, rx, ry, rz, s });
+const between = (a: Pose, b: Pose, t: number): Pose => ({
+  x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), z: mix(a.z, b.z, t),
+  rx: mix(a.rx, b.rx, t), ry: mix(a.ry, b.ry, t), rz: mix(a.rz, b.rz, t), s: mix(a.s, b.s, t),
+});
+
+export interface WorldOptions { titles: string[]; best?: number[]; still?: boolean; small?: boolean; /** Leave room for a headline in the middle of the opening. */ clear?: boolean }
+
+const CLAIMS = [
+  "Naps after study were linked to better recall.",
+  "The gain was larger for words than for pictures.",
+  "Ten hours of sleep doubles every exam score.",
+  "Losing sleep made new facts harder to learn.",
+];
+const BAD = 2;
+const claimY = (i: number) => 0.72 - i * 0.82;
+
+export class PaperWorld {
+  progress = 0;
+  private target = 0;
+  private clock = 0;
+  private last = 0;
+  private raf = 0;
+  private visible = true;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private fog!: THREE.Fog;
+  private camera = new THREE.PerspectiveCamera(32, 1, 0.1, 80);
+  private stage = new THREE.Group();
+  private crowd: THREE.InstancedMesh[] = [];
+  private sheets: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
+  private lines: THREE.Mesh[] = [];
+  private report = new THREE.Group();
+  private claims: { text: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; mark: THREE.Mesh }[] = [];
+  private scan!: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private machine = new THREE.Group();
+  private strips: THREE.Mesh[] = [];
+  private raw: Pose[] = [];
+  private cloud: Pose[] = [];
+  private size = { w: 1, h: 1 };
+  private slot: number[] = [];
+  private count = FOUND;
+  private picked = BEST;
+  private pointer = { x: 0, y: 0, cx: 0, cy: 0 };
+  private colors: Palette;
+  private wide = true;
+  private pull = 1;
+  private observer: ResizeObserver;
+  private watcher: IntersectionObserver;
+  private tmp = new THREE.Object3D();
+
+  constructor(private host: HTMLElement, private opts: WorldOptions) {
+    this.colors = readPalette(host);
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, opts.small ? 1.75 : 2));
+    this.renderer.shadowMap.enabled = !opts.small;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
+    host.appendChild(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color(this.colors.ground);
+    this.fog = new THREE.Fog(this.colors.ground, 15, 36);
+    this.scene.fog = this.fog;
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#d9d9e2", 2.1), this.stage);
+    const sun = new THREE.DirectionalLight("#fffaf0", 2.2);
+    sun.position.set(-5, 8, 11);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1536, 1536);
+    sun.shadow.radius = 5;
+    sun.shadow.normalBias = 0.03;
+    Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 30 });
+    this.scene.add(sun);
+    this.camera.position.set(0, 0, 14);
+
+    this.buildPapers();
+    this.buildReport();
+    this.buildMachine();
+
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(host);
+    this.watcher = new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; if (this.visible) this.run(); });
+    this.watcher.observe(host);
+    document.addEventListener("visibilitychange", this.run);
+    if (!opts.still && !opts.small) addEventListener("pointermove", this.onPointer, { passive: true });
+    this.resize();
+    this.run();
+  }
+
+  /** Where the story should be. The scene glides there. */
+  go(p: number, jump = false) {
+    this.target = p;
+    if (jump || this.opts.still) this.progress = p;
+    this.run();
+  }
+
+  /** Swaps in the papers a real search found. `best` are the ones that made the cut. */
+  setPapers(titles: string[], best: number[]) {
+    this.sheets.forEach((m, i) => {
+      m.userData.used = m.visible = i < titles.length;
+      if (!titles[i]) return;
+      m.material.map?.dispose();
+      m.material.map = pageTexture(titles[i], i + 1);
+      m.material.needsUpdate = true;
+    });
+    this.rank(best, titles.length);
+    this.run();
+  }
+
+  private rank(best: number[] | undefined, count = FOUND) {
+    const order = [...new Set([...(best ?? []), ...Array.from({ length: FOUND }, (_, i) => (i * 7 + 3) % FOUND)])].filter((i) => i < count).slice(0, Math.min(best?.length || BEST, BEST));
+    this.count = count;
+    this.picked = Math.min(order.length, BEST);
+    this.slot = Array.from({ length: FOUND }, (_, i) => order.indexOf(i));
+  }
+
+  private sheetGeometry(bend: number) {
+    const g = new THREE.PlaneGeometry(SW, SH, 10, 14);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      const y = p.getY(i);
+      p.setZ(i, bend * (x * x * 0.55 + x * y * 0.28) + bend * 0.12 * Math.sin(y * 3));
+    }
+    g.computeVertexNormals();
+    return g;
+  }
+
+  private buildPapers() {
+    let s = 42;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const { titles, small } = this.opts;
+    const scatter = (i: number): Pose => {
+      const a = i * 2.39996;
+      const r = 1.6 + Math.sqrt(rnd()) * 6.6;
+      return pose(Math.cos(a) * r * 1.15, Math.sin(a) * r * 0.72, -9 + rnd() * 11, (rnd() - 0.5) * 1.5, (rnd() - 0.5) * 1.7, (rnd() - 0.5) * 1.6);
+    };
+    const flat = this.sheetGeometry(0.22);
+    for (let i = 0; i < FOUND; i++) {
+      const m = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ map: pageTexture(titles[i % titles.length], i + 1), roughness: 0.85, side: THREE.DoubleSide }));
+      m.castShadow = m.receiveShadow = true;
+      this.sheets.push(m);
+      this.raw.push(scatter(i));
+      this.stage.add(m);
+    }
+    this.rank(this.opts.best);
+
+    // The papers we did not need: four looks, drawn as instances so hundreds cost very little.
+    const each = small ? 16 : 42;
+    for (let k = 0; k < 4; k++) {
+      const mesh = new THREE.InstancedMesh(
+        this.sheetGeometry([0.5, -0.45, 0.3, -0.6][k]),
+        new THREE.MeshStandardMaterial({ map: pageTexture(titles[(k * 7 + 5) % titles.length], 60 + k), roughness: 0.85, side: THREE.DoubleSide }),
+        each,
+      );
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      mesh.userData.raw = Array.from({ length: each }, (_, i) => {
+        const q = scatter(i * 4 + k + 31);
+        return { ...q, x: q.x * 1.25, y: q.y * 1.2, z: q.z - 5 };
+      });
+      this.crowd.push(mesh);
+      this.stage.add(mesh);
+    }
+
+    const bar = new THREE.PlaneGeometry(1, 1);
+    const canary = new THREE.MeshStandardMaterial({ color: this.colors.evidence, emissive: this.colors.evidence, emissiveIntensity: 0.22, roughness: 0.7, side: THREE.DoubleSide });
+    for (let i = 0; i < BEST; i++) {
+      const m = new THREE.Mesh(bar, canary);
+      m.castShadow = true;
+      this.lines.push(m);
+      this.stage.add(m);
+    }
+  }
+
+  private buildReport() {
+    const paper = new THREE.Mesh(
+      new THREE.BoxGeometry(RW, RH, 0.035),
+      new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.9 }),
+    );
+    paper.castShadow = paper.receiveShadow = true;
+    const label = (text: string, w: number, h: number, size: number, weight: number) =>
+      new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ map: textTexture(text, w, h, { size, weight }), transparent: true, depthWrite: false, toneMapped: false }),
+      );
+    const title = label("Does sleep help you remember?", RW - 0.6, 0.86, 0.33, 700);
+    title.position.set(0, 1.68, 0.03);
+    this.report.add(paper, title);
+
+    CLAIMS.forEach((text, i) => {
+      const t = label(text, RW - 0.6, 0.6, 0.195, 500);
+      t.position.set(0, claimY(i), 0.034);
+      t.renderOrder = 2;
+      const geo = new THREE.PlaneGeometry(RW - 0.44, 0.6);
+      geo.translate((RW - 0.44) / 2, 0, 0); // grow from the left, like a marker stroke
+      const mark = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: this.colors.evidence, toneMapped: false }));
+      mark.position.set(-(RW - 0.44) / 2, claimY(i), 0.026);
+      this.claims.push({ text: t, mark });
+      this.report.add(t, mark);
+    });
+
+    this.scan = new THREE.Mesh(
+      new THREE.PlaneGeometry(RW + 0.3, 0.05),
+      new THREE.MeshBasicMaterial({ color: "#77777f", transparent: true, toneMapped: false }),
+    );
+    this.scan.position.z = 0.09;
+    this.report.add(this.scan);
+    this.stage.add(this.report);
+  }
+
+  private buildMachine() {
+    const body = new THREE.MeshStandardMaterial({ color: this.colors.machine, roughness: 0.45, metalness: 0.1 });
+    const front = new THREE.Mesh(new THREE.BoxGeometry(4, 0.56, 0.34), body);
+    front.position.z = 0.27;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(4, 0.56, 0.34), body);
+    back.position.z = -0.27;
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.03, 0.05), new THREE.MeshBasicMaterial({ color: this.colors.reject, toneMapped: false }));
+    lip.position.set(0, 0.275, 0.12);
+    const ends = [-1.94, 1.94].map((x) => {
+      const e = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 0.9), body);
+      e.position.x = x;
+      return e;
+    });
+    for (const m of [front, back, ...ends]) m.castShadow = m.receiveShadow = true;
+    this.machine.add(front, back, lip, ...ends);
+    this.stage.add(this.machine);
+
+    // The false claim is 18 strips from the start. They only come apart below the blades.
+    const n = 18;
+    const w = RW - 0.44;
+    const map = textTexture(CLAIMS[BAD], w, 0.6, { size: 0.195, weight: 500, fill: this.colors.reject, pad: 0.08 });
+    const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide });
+    for (let i = 0; i < n; i++) {
+      const g = new THREE.PlaneGeometry(w / n, 0.6, 1, 10);
+      const uv = g.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k)) / n);
+      g.userData.flat = (g.attributes.position.array as Float32Array).slice();
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = true;
+      m.userData = { x: (i + 0.5) * (w / n) - w / 2, a: Math.sin(i * 12.9) , b: Math.cos(i * 7.7) };
+      this.strips.push(m);
+      this.stage.add(m);
+    }
+  }
+
+  private onPointer = (e: PointerEvent) => {
+    this.pointer.x = (e.clientX / innerWidth) * 2 - 1;
+    this.pointer.y = (e.clientY / innerHeight) * 2 - 1;
+  };
+
+  private resize() {
+    const { clientWidth: w, clientHeight: h } = this.host;
+    if (!w || !h) return;
+    this.wide = w / h > 1.05;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    // Words sit on the left on wide screens and on top on tall ones, so the action moves aside.
+    this.size = { w, h };
+    this.pull = this.wide ? 1 : clamp(1.04 / (w / h), 1, 2.25);
+    this.cloud = this.raw.map(this.part);
+    for (const mesh of this.crowd) mesh.userData.poses = (mesh.userData.raw as Pose[]).map(this.part);
+    this.fog.near = 15 * this.pull;
+    this.fog.far = 36 * (0.4 + 0.6 * this.pull);
+    this.draw();
+  }
+
+  /** Moves opening papers out from behind the headline, whatever the screen's shape. */
+  private part = (q: Pose): Pose => {
+    if (!this.opts.clear) return q;
+    const h = Math.tan((16 * Math.PI) / 180) * (SHOTS[0][2] * this.pull - q.z);
+    const w = h * this.camera.aspect;
+    const [cy, rx, ry] = this.wide ? [0.3, 0.66, 0.5] : [0.42, 1.15, 0.5];
+    const dx = q.x / w / rx;
+    const dy = (q.y / h - cy) / ry;
+    const r = Math.hypot(dx, dy) || 0.01;
+    if (r >= 1.25) return q;
+    const k = (1.02 + r * 0.28) / r;
+    return { ...q, x: dx * k * rx * w, y: (dy * k * ry + cy) * h };
+  };
+
+  private place(o: THREE.Object3D, q: Pose) {
+    o.position.set(q.x, q.y, q.z);
+    o.rotation.set(q.rx, q.ry, q.rz);
+    o.scale.setScalar(q.s);
+  }
+
+  private update() {
+    const p = this.progress;
+    const t = this.clock;
+    // Everything hangs in the air a little, except while the slip is lined up with the shredder.
+    const hover = (n: number) => Math.sin(t * 0.7 + n * 1.7) * 0.04;
+    const drift = 1 - span(p, 0.1, 0.9);
+
+    // Both grids stay centred however many papers there are.
+    const cols = Math.min(6, this.count);
+    const rows = Math.ceil(this.count / cols);
+    const bCols = this.picked > 6 ? 4 : Math.min(3, this.picked);
+    const bRows = Math.ceil(this.picked / bCols);
+
+    this.sheets.forEach((m, i) => {
+      const c = this.cloud[i];
+      const float = pose(c.x, c.y + Math.sin(t * 0.32 + i) * 0.22, c.z, c.rx + Math.sin(t * 0.22 + i * 2) * 0.14, c.ry + Math.cos(t * 0.19 + i) * 0.18, c.rz);
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const bow = col - (cols - 1) / 2;
+      const wall = pose(bow * 1.24, ((rows - 1) / 2 - row) * 1.56, -3.4 + bow * bow * 0.16, 0, -bow * 0.13, 0);
+      const late = (col + row) * 0.03;
+      let q = between(float, wall, span(p, 0.08 + late, 0.72 + late));
+      const k = this.slot[i];
+      if (k >= 0) {
+        const c4 = k % bCols - (bCols - 1) / 2;
+        const r3 = (bRows - 1) / 2 - Math.floor(k / bCols);
+        q = between(q, pose(c4 * 1.42, r3 * 1.86, 0.2, 0, 0, 0, 1.18), span(p, 1.08 + k * 0.015, 1.6 + k * 0.015));
+        q = between(q, pose(c4 * 4.4, r3 * 4.6 + 1, -26, 0.5, c4, 0.3, 1), span(p, 2.2 + k * 0.012, 2.85));
+      } else {
+        q = between(q, pose(bow * 3, -9 - row, -24, 1.2, bow * 0.5, bow * 0.3), span(p, 1.05 + late * 0.7, 1.7));
+      }
+      q.y += hover(i) * span(p, 0.6, 1);
+      this.place(m, q);
+      if (m.userData.used !== false) m.visible = p < 2.9 && (k >= 0 || p < 1.72);
+    });
+
+    this.crowd.forEach((mesh, k) => {
+      const away = span(p, 0.02, 0.85);
+      (mesh.userData.poses as Pose[]).forEach((c, i) => {
+        const id = i * 4 + k;
+        this.place(this.tmp, {
+          ...c,
+          x: c.x * (1 + away * 0.9), y: c.y + Math.sin(t * 0.26 + id) * 0.28 * drift + away * (c.y > 0 ? 3 : -3), z: c.z - away * 27,
+          rx: c.rx + Math.sin(t * 0.18 + id) * 0.16 + away, ry: c.ry + Math.cos(t * 0.16 + id) * 0.2,
+        });
+        this.tmp.updateMatrix();
+        mesh.setMatrixAt(i, this.tmp.matrix);
+      });
+      mesh.visible = away < 0.995;
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+
+    // Report and shredder move as one set, so the slip always meets the slot.
+    const rise = span(p, 2.15, 2.8);
+    const check = span(p, 3.0, 3.25);
+    const end = span(p, 4.35, 4.9);
+    const lift = mix(mix(0, 1.0, check), 0, end);
+    const size = mix(mix(1.14, 0.9, check), 1.16, end);
+    this.report.visible = rise > 0.001;
+    const loose = 1 - span(p, 2.98, 3.1) + end;
+    this.report.position.set(0, mix(-8, lift, rise) + hover(0) * 1.4 * loose * rise, 0.3);
+    this.report.rotation.set(mix(-0.7, 0, rise) + hover(1) * 0.25 * loose, mix(0, -0.2, end) + hover(2) * 0.5 * loose, mix(0.1, 0, rise) + end * 0.025);
+    this.report.scale.setScalar(size);
+
+    const spots = CLAIMS.length;
+    this.lines.forEach((m, i) => {
+      const sheet = this.slot.indexOf(i);
+      m.visible = sheet >= 0 && p > 1.55 && p < 2.98;
+      if (!m.visible) return;
+      const from = this.sheets[sheet];
+      const lit = span(p, 1.6 + i * 0.018, 1.86 + i * 0.018);
+      const fly = span(p, 2.12 + i * 0.022, 2.62 + i * 0.022);
+      const spot = i % spots;
+      const third = Math.floor(i / spots);
+      const c4 = i % bCols - (bCols - 1) / 2;
+      const sx = c4 * 1.42;
+      const sy = ((bRows - 1) / 2 - Math.floor(i / bCols)) * 1.86 - 0.18 - (i % 3) * 0.12 + hover(sheet);
+      const settle = span(p, 2.74, 2.95);
+      const held = lit * (1 - settle);
+      const arc = Math.sin(fly * Math.PI);
+      m.position.set(
+        mix(sx, (third - 1) * 0.98 * size, fly),
+        mix(sy, this.report.position.y + claimY(spot) * size, fly) + arc * 0.4,
+        mix(fly > 0 ? 0.32 : from.position.z + 0.12, 0.42, fly) + arc * 1.5,
+      );
+      m.rotation.set(arc * 0.5, arc * c4 * 0.5, arc * 0.35 * c4);
+      m.scale.set(mix(0.98, 0.98 * size, fly) * lit, 0.25 * Math.max(0.001, held), 1);
+    });
+
+    const scanY = mix(RH / 2, -RH / 2 + 0.3, clamp((p - 3.2) / 0.5));
+    this.scan.position.y = scanY;
+    this.scan.material.opacity = span(p, 3.14, 3.2) * (1 - span(p, 3.7, 3.76));
+    this.scan.visible = this.scan.material.opacity > 0.01;
+    const close = span(p, 4.3, 4.7);
+    this.claims.forEach(({ text, mark }, i) => {
+      const y = claimY(i) + (i > BAD ? close * 0.82 : 0);
+      text.position.y = mark.position.y = y;
+      text.material.opacity = i === BAD && p > 3.42 ? 0 : span(p, 2.72 + i * 0.04, 2.92 + i * 0.04);
+      const passed = 3.2 + ((RH / 2 - claimY(i)) / (RH - 0.3)) * 0.5;
+      const stroke = i === BAD ? 0 : span(p, passed, passed + 0.14);
+      mark.scale.x = Math.max(0.0001, stroke);
+      mark.visible = stroke > 0.001;
+    });
+
+    const machineIn = span(p, 3.02, 3.3) * (1 - span(p, 4.4, 4.75));
+    const mz = 1.15;
+    const my = mix(-8, -2.35, machineIn);
+    this.machine.visible = machineIn > 0.001;
+    this.machine.position.set(0, my, mz);
+
+    const out = span(p, 3.44, 3.62); // slip leaves the page
+    const down = clamp((p - 3.6) / 0.72); // and is fed through at a steady pace
+    const startY = this.report.position.y + claimY(BAD) * size;
+    const slipS = mix(size, 1, out);
+    const y0 = mix(startY, my + 0.75, out);
+    const blade = my - 0.05;
+    this.strips.forEach((m) => {
+      m.visible = p > 3.42 && p < 4.75;
+      if (!m.visible) return;
+      const { x, a, b } = m.userData as { x: number; a: number; b: number };
+      const y = y0 - down * 2.15;
+      const free = clamp((blade - y - 0.1) / 1.4);
+      const fall = free * free * (0.75 + a * 0.45) + span(p, 4.28, 4.75) * 6;
+      const geo = m.geometry as THREE.PlaneGeometry;
+      const flat = geo.userData.flat as Float32Array;
+      const pos = geo.attributes.position;
+      for (let k = 0; k < pos.count; k++) {
+        const ly = flat[k * 3 + 1];
+        const cut = clamp((blade - (y + ly)) / 0.7); // how far this point is past the blades
+        pos.setX(k, flat[k * 3] + a * 0.12 * cut * cut);
+        pos.setZ(k, (b * 0.42 * cut * cut) + Math.sin(ly * 6 + a * 4) * 0.08 * cut);
+      }
+      pos.needsUpdate = true;
+      m.position.set(x * slipS + a * free * 0.5, y - fall, mix(0.36, mz, out) + b * free * 0.5);
+      m.rotation.set(free * b * 1.6, free * a * 1.8, free * a * 0.9);
+      m.scale.setScalar(slipS);
+    });
+
+    // The opening is centred. After that the action leans away from the caption.
+    const aside = span(p, 0.1, 0.85);
+    const { w, h } = this.size;
+    if (this.wide) this.camera.setViewOffset(w, h, -w * 0.15 * aside, 0, w, h);
+    else this.camera.setViewOffset(w, h, 0, h * 0.13 * aside, w, h);
+    this.stage.rotation.y = shot(p, 3) + this.pointer.cx * 0.05;
+    this.stage.rotation.x = shot(p, 4) + this.pointer.cy * 0.03;
+    this.camera.position.set(0, shot(p, 1) * (this.wide ? 1 : 0.62), shot(p, 2) * this.pull);
+  }
+
+  private draw() {
+    this.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private run = () => {
+    if (this.raf || !this.visible || document.hidden) return;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.tick);
+  };
+
+  private tick = (now: number) => {
+    this.raf = 0;
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    if (!this.opts.still) this.clock += dt;
+    const k = 1 - Math.exp(-dt * 5.5);
+    this.progress += (this.target - this.progress) * k;
+    if (Math.abs(this.target - this.progress) < 0.0004) this.progress = this.target;
+    this.pointer.cx += (this.pointer.x - this.pointer.cx) * (1 - Math.exp(-dt * 3));
+    this.pointer.cy += (this.pointer.y - this.pointer.cy) * (1 - Math.exp(-dt * 3));
+    this.draw();
+    // Reduced motion: rest as soon as the scene has arrived.
+    const settled = this.progress === this.target && Math.abs(this.pointer.x - this.pointer.cx) + Math.abs(this.pointer.y - this.pointer.cy) < 0.002;
+    if (settled && this.opts.still) return;
+    if (this.visible && !document.hidden) this.raf = requestAnimationFrame(this.tick);
+  };
+
+  dispose() {
+    cancelAnimationFrame(this.raf);
+    this.raf = 1; // stops run() from starting again
+    this.observer.disconnect();
+    this.watcher.disconnect();
+    document.removeEventListener("visibilitychange", this.run);
+    removeEventListener("pointermove", this.onPointer);
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      for (const mat of [m.material].flat()) {
+        (mat as THREE.MeshStandardMaterial | undefined)?.map?.dispose();
+        mat?.dispose();
+      }
+    });
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
