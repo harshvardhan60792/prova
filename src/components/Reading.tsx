@@ -54,7 +54,28 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
     return () => { cancelAnimationFrame(queued); removeEventListener("scroll", on); removeEventListener("resize", on); };
   }, [checking, draft]);
 
-  const current = claims.find((c) => c.id === active);
+  // The shredder takes the place of the sources only while it has a claim to destroy.
+  const [shredding, setShredding] = useState(false);
+  const busy = pending.length > 0;
+  useEffect(() => {
+    const t = setTimeout(() => setShredding(busy), busy ? 0 : 1100);
+    return () => clearTimeout(t);
+  }, [busy]);
+
+  // While claims are being verified, the page reads along: it moves through the
+  // claims still waiting and opens the source behind each one.
+  const [beat, setBeat] = useState(0);
+  useEffect(() => {
+    if (!checking) return;
+    const t = setInterval(() => setBeat((b) => b + 1), 1500);
+    return () => clearInterval(t);
+  }, [checking]);
+  const waiting = checking ? claims.filter((c) => (r.phase === "fix" ? r.checks[c.id]?.verdict === "weak" : !r.checks[c.id])) : [];
+  const verifying = waiting.length ? waiting[beat % waiting.length].id : null;
+  const latest = Object.keys(r.checks).at(-1);
+  const started = r.phase === "check" && latest !== undefined;
+  const focus = checking ? (started ? latest : verifying ?? draft.answer.id) : active;
+  const current = claims.find((c) => c.id === focus);
   const firstPaper = r.passages.find((p) => p.id === current?.passageIds[0])?.paperId;
   const openLeaf = Math.max(0, leaves.findIndex((l) => l.paper.id === firstPaper));
   const kept = (ids: { id: string }[]) => ids.some((c) => r.checks[c.id]?.verdict !== "unsupported");
@@ -133,9 +154,9 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
         {r.shared && <p className="shared">Shared report. It was made in another person's browser, so check the sources or <button onClick={onHome}>research it yourself</button>.</p>}
         <p className="asked">{r.question}</p>
         <h1>{draft.title}</h1>
-        <ClaimRow {...row} lead claim={draft.answer} check={r.checks[draft.answer.id]} before={r.revised[draft.answer.id]} active={active === draft.answer.id} />
+        <ClaimRow {...row} lead claim={draft.answer} check={r.checks[draft.answer.id]} before={r.revised[draft.answer.id]} active={active === draft.answer.id} scan={!started && verifying === draft.answer.id} />
         <p className="tally" role="status">
-          {r.phase === "check" ? `Verifying claim ${Math.min(claims.length, Object.keys(r.checks).length + 1)} of ${claims.length}`
+          {r.phase === "check" ? (started ? `${Object.keys(r.checks).length} of ${claims.length} claims checked` : `Comparing ${claims.length} claims with their sources`)
             : r.phase === "fix" ? "Refining partly supported claims"
             : `${good} of ${claims.length} claims verified.${rejected.length ? ` ${rejected.length} removed.` : ""}`}
         </p>
@@ -143,7 +164,7 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
         {draft.sections.map((s) => kept(s.claims) && (
           <section key={s.subQuestionId + s.heading}>
             <h2>{s.heading}</h2>
-            {s.claims.map((c) => <ClaimRow key={c.id} {...row} claim={c} check={r.checks[c.id]} before={r.revised[c.id]} active={active === c.id} />)}
+            {s.claims.map((c) => <ClaimRow key={c.id} {...row} claim={c} check={r.checks[c.id]} before={r.revised[c.id]} active={active === c.id} scan={!started && verifying === c.id} />)}
           </section>
         ))}
 
@@ -192,11 +213,11 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
       </article>
 
       <aside>
-        <div className="side" data-show={checking || pending.length ? "shredder" : "pages"}>
-          <div className="side-shred" inert={!checking && !pending.length}>
+        <div className="side" data-show={shredding ? "shredder" : "pages"}>
+          <div className="side-shred" inert={!shredding}>
             <Shred slips={pending.map((c) => ({ id: c.id, text: c.text }))} onShred={(id) => setGone((g) => [...g, id])} />
           </div>
-          <div className="side-pages" inert={checking}>
+          <div className="side-pages" inert={shredding}>
             <Pages leaves={leaves} active={openLeaf} passages={current ? r.passages.filter((p) => current.passageIds.includes(p.id)) : []} check={current && r.checks[current.id]} />
           </div>
         </div>

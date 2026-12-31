@@ -76,6 +76,13 @@ export class PaperWorld {
   /** 1 keeps the middle clear for the headline, 0 fills it. Glides between the two. */
   private room = 1;
   private roomTarget = 1;
+  /** Papers circle while a search is running. `turn` is how far round they are. */
+  private stirring = false;
+  private stirSpeed = 0;
+  private turn = 0;
+  /** The sheet being read, and how far forward each sheet has come. */
+  private reading = -1;
+  private near: number[] = Array(FOUND).fill(0);
   private queue: (() => void)[] = [];
   private frame = 16;
   private judged = 0;
@@ -154,6 +161,18 @@ export class PaperWorld {
   setClear(clear: boolean) {
     this.roomTarget = clear ? 1 : 0;
     if (this.opts.still) this.room = this.roomTarget;
+    this.run();
+  }
+
+  /** Sets the papers circling, or lets them come to rest. */
+  stir(on: boolean) {
+    this.stirring = on && !this.opts.still;
+    this.run();
+  }
+
+  /** Brings one sheet forward to be read. -1 puts it back. */
+  read(i: number) {
+    this.reading = this.opts.still ? -1 : i;
     this.run();
   }
 
@@ -357,7 +376,14 @@ export class PaperWorld {
 
   private open(raw: Pose, parted: Pose): Pose {
     const k = this.room;
-    return k === 1 ? parted : k === 0 ? raw : { ...raw, x: mix(raw.x, parted.x, k), y: mix(raw.y, parted.y, k) };
+    const x = mix(raw.x, parted.x, k);
+    const y = mix(raw.y, parted.y, k);
+    if (!this.turn) return { ...raw, x, y };
+    // Papers nearer the middle go round a little faster, like leaves in a whirl.
+    const a = this.turn * (1 + 1.6 / (2 + Math.hypot(raw.x, raw.y)));
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return { ...raw, x: x * c - y * s * 1.3, y: (x * s) / 1.3 + y * c };
   }
 
   private place(o: THREE.Object3D, q: Pose) {
@@ -379,6 +405,7 @@ export class PaperWorld {
     const bCols = this.picked > 6 ? 4 : Math.min(3, this.picked);
     const bRows = Math.ceil(this.picked / bCols);
 
+    const front = pose(0, (this.wide ? 0 : 0.7) + hover(3), 2.3, 0.02, -this.stage.rotation.y * 0.8, 0, this.wide ? 2.1 : 1.9);
     this.sheets.forEach((m, i) => {
       const c = this.open(this.raw[i], this.cloud[i]);
       const float = pose(c.x, c.y + Math.sin(t * 0.32 + i) * 0.22, c.z, c.rx + Math.sin(t * 0.22 + i * 2) * 0.14, c.ry + Math.cos(t * 0.19 + i) * 0.18, c.rz);
@@ -398,6 +425,8 @@ export class PaperWorld {
         q = between(q, pose(bow * 3, -9 - row, -24, 1.2, bow * 0.5, bow * 0.3), span(p, 1.05 + late * 0.7, 1.7));
       }
       q.y += hover(i) * span(p, 0.6, 1);
+      const n = ease(this.near[i]);
+      if (n > 0) q = between(q, front, n);
       this.place(m, q);
       if (m.userData.used !== false) m.visible = p < 2.9 && (k >= 0 || p < 1.72);
     });
@@ -455,6 +484,17 @@ export class PaperWorld {
       );
       m.rotation.set(arc * 0.5, arc * c4 * 0.5, arc * 0.35 * c4);
       m.scale.set(mix(0.98, 0.98 * size, fly) * lit, 0.25 * Math.max(0.001, held), 1);
+      const n = 1 - fly;
+      if (this.near[sheet] > 0 && n > 0) {
+        // The marked line stays on its page as the page comes forward.
+        const grow = from.scale.x / 1.18;
+        const drop = (0.18 + (i % 3) * 0.12) * grow;
+        const turn = from.rotation.y;
+        m.position.lerp(this.tmp.position.set(from.position.x + Math.sin(turn) * 0.12, from.position.y - drop, from.position.z + 0.14), n);
+        m.rotation.y = mix(m.rotation.y, turn, n);
+        m.scale.x *= mix(1, grow, n);
+        m.scale.y *= mix(1, grow, n);
+      }
     });
 
     const scanY = mix(RH / 2, -RH / 2 + 0.3, clamp((p - 3.2) / 0.5));
@@ -510,7 +550,7 @@ export class PaperWorld {
     const aside = span(p, 0.1, 0.85);
     const { w, h } = this.size;
     if (this.wide) this.camera.setViewOffset(w, h, -w * 0.15 * aside, 0, w, h);
-    else this.camera.setViewOffset(w, h, 0, h * 0.13 * aside, w, h);
+    else this.camera.setViewOffset(w, h, 0, h * (0.13 + 0.09 * (1 - this.room)) * aside, w, h);
     this.stage.rotation.y = shot(p, 3) + this.pointer.cx * 0.05;
     this.stage.rotation.x = shot(p, 4) + this.pointer.cy * 0.03;
     this.camera.position.set(0, shot(p, 1) * (this.wide ? 1 : 0.62), shot(p, 2) * this.pull);
@@ -544,6 +584,18 @@ export class PaperWorld {
     if (Math.abs(this.target - this.progress) < 0.0002 && Math.abs(this.speed) < 0.002) { this.progress = this.target; this.speed = 0; }
     this.room += (this.roomTarget - this.room) * (1 - Math.exp(-dt * 3.2));
     if (Math.abs(this.roomTarget - this.room) < 0.001) this.room = this.roomTarget;
+    // Search motion winds up and down gently, then the papers finish their round.
+    this.stirSpeed += ((this.stirring ? 0.34 : 0) - this.stirSpeed) * (1 - Math.exp(-dt * 1.6));
+    this.turn += this.stirSpeed * dt;
+    if (!this.stirring && this.turn && (this.progress > 0.9 || this.room > 0.02)) {
+      const settle = this.progress > 0.9 ? 0 : this.turn * Math.exp(-dt * 2.4);
+      this.turn = settle < 0.0005 ? 0 : settle;
+      if (!this.turn) this.stirSpeed = 0;
+    }
+    for (let i = 0; i < FOUND; i++) {
+      const step = dt / 0.95;
+      this.near[i] = clamp(this.near[i] + (i === this.reading ? step : -step));
+    }
     this.pointer.cx += (this.pointer.x - this.pointer.cx) * (1 - Math.exp(-dt * 3));
     this.pointer.cy += (this.pointer.y - this.pointer.cy) * (1 - Math.exp(-dt * 3));
     this.queue.shift()?.();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import Shredder from "@/vendor/react-bits/Shredder";
 
 export interface Slip { id: string; text: string }
@@ -9,6 +9,7 @@ export interface Slip { id: string; text: string }
 export default function Shred({ slips, onShred }: { slips: Slip[]; onShred: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const next = slips.at(-1)?.id;
+  const giveUp = useEffectEvent((id: string) => onShred(id));
   useEffect(() => {
     if (!next) return;
     // The component shreds a focused row on Delete, so we press that key for it.
@@ -16,7 +17,9 @@ export default function Shred({ slips, onShred }: { slips: Slip[]; onShred: (id:
       root.current?.querySelector(`[data-slip="${next}"]`)?.parentElement
         ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
     }, 700);
-    return () => clearTimeout(t);
+    // If the browser pauses the animation, move on, so the machine never sits in front of the sources.
+    const late = setTimeout(() => giveUp(next), 9000);
+    return () => { clearTimeout(t); clearTimeout(late); };
   }, [next]);
   return (
     <div ref={root} className="shred">

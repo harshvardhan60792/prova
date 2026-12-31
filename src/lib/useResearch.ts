@@ -109,7 +109,7 @@ export function useResearch(onSave: (r: Report) => void) {
     for (const c of list) {
       shown[c.claimId] = c;
       set({ checks: { ...shown } });
-      await wait(c.verdict === "unsupported" ? 3200 : 420, signal);
+      await wait(c.verdict === "unsupported" ? 3200 : 520, signal);
     }
     return shown;
   };

@@ -9,14 +9,28 @@ const STORY = Array.from({ length: 30 }, (_, i) => storyTitles[i % storyTitles.l
 /** Moves the 3D scene. Safe to call before the scene has loaded: it remembers the last request. */
 export class WorldHandle {
   private p = 0;
+  private circling = false;
+  private sheet = -1;
   private scene: PaperWorld | null = null;
   go(p: number, jump = false) {
     this.p = p;
     this.scene?.go(p, jump);
   }
+  /** Papers circle while a search is running. */
+  stir(on: boolean) {
+    this.circling = on;
+    this.scene?.stir(on);
+  }
+  /** Brings a paper forward to be read. -1 puts it back. */
+  read(i: number) {
+    this.sheet = i;
+    this.scene?.read(i);
+  }
   attach(scene: PaperWorld | null) {
     this.scene = scene;
     scene?.go(this.p, true);
+    scene?.stir(this.circling);
+    scene?.read(this.sheet);
   }
 }
 
