@@ -6,7 +6,7 @@ export default function Nav({ onHome, action, here }: { onHome?: () => void; act
   return (
     <header className="bar">
       <Glass className="nav">
-        {onHome ? <button className="mark" onClick={onHome}>Paper Trail</button> : <Link className="mark" href="/">Paper Trail</Link>}
+        {onHome ? <button className="mark" onClick={onHome}>Prova</button> : <Link className="mark" href="/">Prova</Link>}
         <nav>
           <Link href="/how-it-works" aria-current={here ? "page" : undefined}>How it works</Link>
           {onHome ? <button className="btn small" onClick={onHome}>{action}</button> : <Link className="btn small" href="/">{action}</Link>}

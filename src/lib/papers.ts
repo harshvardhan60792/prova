@@ -62,7 +62,7 @@ export function parseEuropePmc(json: { resultList?: { result?: EpmcResult[] } })
 
 async function get(url: string): Promise<Response> {
   const res = await fetch(url, {
-    headers: { "User-Agent": "paper-trail/1.0" },
+    headers: { "User-Agent": "prova/1.0" },
     signal: AbortSignal.timeout(TIMEOUT),
   });
   if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);

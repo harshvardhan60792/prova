@@ -6,7 +6,7 @@ const ui = Inter({ variable: "--font-ui", subsets: ["latin"] });
 const read = Literata({ variable: "--font-read", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Paper Trail. Research you can verify.",
+  title: "Prova. Research you can verify.",
   description:
     "Clear answers from published studies, with every claim traced to its source and independently verified.",
 };

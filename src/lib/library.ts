@@ -1,6 +1,6 @@
 import type { Report } from "./types";
 
-const KEY = "paper-trail-reports-v2";
+const KEY = "prova-reports-v2";
 const LIMIT = 20;
 
 /** Finished reports stay in this browser only. */

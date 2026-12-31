@@ -57,7 +57,7 @@ export async function askJson<T>(opts: {
     if (res.status === 429) {
       const seconds = Math.ceil(Number(res.headers.get("retry-after")) || 15);
       if (seconds > 45 || waited + seconds > 90) {
-        throw new AppError("Paper Trail is at capacity. Please try again later.", 429, seconds);
+        throw new AppError("Prova is at capacity. Please try again later.", 429, seconds);
       }
       waited += seconds;
       await sleep(seconds * 1000);

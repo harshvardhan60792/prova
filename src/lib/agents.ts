@@ -64,11 +64,13 @@ export async function runWriter(
     schema: draftSchema,
     maxTokens: 2200,
     system: `You write short research reports using ONLY the passages given. This is retrieval-augmented generation: if a passage does not say it, you do not know it.
-Write one section per sub-question, with 2 or 3 claims each. A claim is one or two plain sentences stating one finding, and lists the ids of the passages it comes from.
-Use simple words a first-year student understands. Keep numbers exactly as given. Say who or what was studied when the passage says so.
+Write one section per sub-question, with 2 or 3 claims each. A claim is one plain sentence, two at most, stating one finding, and lists the ids of the passages it comes from.
+Choose the findings that best help someone answer the main question. Report what was found, never just what a study set out to test. Leave out passages that are off the point.
+Write for a curious reader with no background: everyday words, short sentences, and a few words of explanation for any technical term you cannot avoid. Leave out equipment and method details. Keep numbers exactly as given. Say who was studied when it matters, such as animals, patients or a small group.
+Never mention passages or their ids in the text; ids go only in "passageIds".
 "answer" comes first in the report: ${mode === "claim" ? 'one or two sentences saying whether these passages back the statement, go against it, are mixed, or do not settle it, and why.' : "one or two sentences that answer the main question directly. If the passages disagree or do not settle it, say so."} It follows the same rules as a claim.
 If the passages do not answer a sub-question, write one claim saying what they do show.
-The heading answers the sub-question in a few words; it is not the question repeated.
+"title" states the main finding in under 10 words, in sentence case. Each heading also states a finding in a few words, in sentence case; it is not the question or a topic name.
 ${DATA_RULE}
 Reply as JSON: {"title": "...", "answer": {"text": "...", "passageIds": ["P1", "P2"]}, "sections": [{"subQuestionId": "Q1", "heading": "...", "claims": [{"text": "...", "passageIds": ["P1"]}]}]}`,
     user: `<question>${mode === "claim" ? "Is this true? " : ""}${question}</question>
@@ -114,10 +116,31 @@ const checkSchema = z.object({
 const normal = (s: string) =>
   s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-/** True when the quote's words really appear, in order, in one of the passages. */
+/**
+ * True when the quote's words really appear in one of the passages.
+ * A quote shortened with "..." counts only if every piece is there, in order, in the same passage.
+ */
 export function quoteExists(quote: string, passages: Passage[]): boolean {
-  const q = normal(quote);
-  return q.split(" ").length >= 3 && passages.some((p) => ` ${normal(p.text)} `.includes(` ${q} `));
+  const pieces = quote.split(/\.{3,}|\u2026/).map(normal).filter(Boolean);
+  if (!pieces.length || pieces.some((q) => q.split(" ").length < 3)) return false;
+  return passages.some((p) => {
+    const text = ` ${normal(p.text)} `;
+    let from = 0;
+    return pieces.every((q) => {
+      const at = text.indexOf(` ${q} `, from);
+      from = at + q.length + 1;
+      return at >= 0;
+    });
+  });
+}
+
+/** Readers never see our internal passage ids, so "P3 and P8 state" becomes "The source states". */
+export function hideIds(reason: string, ids: string[]): string {
+  if (!ids.length) return reason;
+  const id = `(?:${ids.join("|")})`;
+  return reason
+    .replace(new RegExp(`\\b(?:the )?(?:passages? )?${id}\\b(?:(?:,? and |, )${id}\\b)*`, "gi"), "the source")
+    .replace(/^the source/, "The source");
 }
 
 /** Plain-code rules on top of the AI's opinion, because the Checker is an AI too. */
@@ -137,7 +160,7 @@ export function settleVerdict(claim: Claim, ai: Omit<Check, "claimId"> | undefin
       quote: "",
     };
   }
-  return { claimId: claim.id, verdict: ai.verdict, reason: ai.reason, quote: real ? ai.quote : "" };
+  return { claimId: claim.id, verdict: ai.verdict, reason: hideIds(ai.reason, claim.passageIds), quote: real ? ai.quote : "" };
 }
 
 export async function runChecker(claims: Claim[], passages: Passage[]): Promise<Check[]> {
@@ -155,7 +178,7 @@ export async function runChecker(claims: Claim[], passages: Passage[]): Promise<
 "supported": the passages state everything in the claim.
 "weak": the passages partly state it, or the claim is stronger, broader or more certain than they are (for example "causes" where they say "is linked to").
 "unsupported": the passages do not state it, or contradict it.
-"reason": one short plain sentence. "quote": 5 to 25 words copied exactly from a listed passage, or "" if nothing backs the claim.
+"reason": one short plain sentence for the reader; say "the source", never a passage id. "quote": 5 to 25 words in a row copied exactly from a listed passage, with nothing skipped, or "" if nothing backs the claim.
 ${DATA_RULE}
 Reply as JSON with one entry per claim: {"checks": [{"claimId": "C1", "verdict": "supported", "reason": "...", "quote": "..."}]}`,
         user: `${passages
@@ -190,7 +213,7 @@ export async function runReviser(
     model: MODELS.writer,
     schema: reviseSchema,
     maxTokens: 1200,
-    system: `A fact checker said these claims go further than their passages. Rewrite each one so it says only what its passages state. Be more careful, not vaguer: keep exact numbers and who was studied. One or two plain sentences.
+    system: `A fact checker said these claims go further than their passages. Rewrite each one so it says only what its passages state. Be more careful, not vaguer: keep exact numbers and who was studied. One or two plain sentences in everyday words, without mentioning passages, ids or the checker.
 ${DATA_RULE}
 Reply as JSON: {"claims": [{"id": "C1", "text": "..."}]}`,
     user: `${passages
@@ -215,7 +238,7 @@ export async function runFollowUp(topic: string, question: string, passages: Pas
     model: MODELS.writer,
     schema: followSchema,
     maxTokens: 900,
-    system: `Answer a follow-up question using ONLY the passages given, in 1 to 3 claims. A claim is one or two plain sentences with the ids of its passages. If the passages do not answer it, write one claim saying what they do cover.
+    system: `Answer a follow-up question using ONLY the passages given, in 1 to 3 claims. A claim is one or two plain sentences in everyday words, with the ids of its passages in "passageIds" and never in the text. If the passages do not answer it, write one claim saying what they do cover.
 ${DATA_RULE}
 Reply as JSON: {"claims": [{"text": "...", "passageIds": ["F1"]}]}`,
     user: `Topic: <question>${topic}</question>

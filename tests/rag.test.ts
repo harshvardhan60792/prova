@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { chunkText, splitSentences } from "../src/lib/chunk";
 import { cosine, embed } from "../src/lib/embed";
 import { bm25, retrieve } from "../src/lib/retrieve";
-import { quoteExists, settleVerdict } from "../src/lib/agents";
+import { hideIds, quoteExists, settleVerdict } from "../src/lib/agents";
 import { dedupe, parseArxiv, parseEuropePmc } from "../src/lib/papers";
 import { bibtex, plainCitation } from "../src/lib/cite";
 import type { Paper, Passage } from "../src/lib/types";
@@ -119,5 +119,21 @@ describe("paper parsing", () => {
   });
   it("removes the same paper found twice", () => {
     expect(dedupe([paper("a", "Same Title", ""), paper("b", "same title.", "")])).toHaveLength(1);
+  });
+});
+
+describe("quotes and reasons", () => {
+  const p = { id: "P1", paperId: "a", subQuestionId: "Q1", text: "Sleep after study improved recall of words. The gain was smaller for pictures than for words.", score: 1 } as unknown as Passage;
+  it("accepts a shortened quote only when every piece is real and in order", () => {
+    expect(quoteExists("Sleep after study improved recall ... smaller for pictures than", [p])).toBe(true);
+    expect(quoteExists("smaller for pictures than ... Sleep after study improved", [p])).toBe(false);
+    expect(quoteExists("Sleep after study improved recall ... doubled every exam score", [p])).toBe(false);
+    expect(quoteExists("Sleep after ... for words", [p])).toBe(false);
+    expect(quoteExists("...", [p])).toBe(false);
+  });
+  it("hides internal ids from readers but keeps real terms", () => {
+    expect(hideIds("P1 and P3 describe this.", ["P1", "P3"])).toBe("The source describe this.");
+    expect(hideIds("Passage P1 states it.", ["P1"])).toBe("The source states it.");
+    expect(hideIds("It covers the P300 wave.", ["P3"])).toBe("It covers the P300 wave.");
   });
 });

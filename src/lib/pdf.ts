@@ -47,6 +47,6 @@ export async function savePdf(
     if (p) put(`${n}. ${p.authors.slice(0, 3).join(", ")}${p.authors.length > 3 ? " and others" : ""} (${p.year || "no date"}). ${p.title}. ${p.url}`, 9.5, { gap: 4, url: p.url || undefined });
   }
   y += 8;
-  put("Prepared by Paper Trail from published abstracts and verified by AI, which can make mistakes. Consult the original studies before relying on this report.", 9, { color: "#62626a" });
-  doc.save("paper-trail-report.pdf");
+  put("Prepared by Prova from published abstracts and verified by AI, which can make mistakes. Consult the original studies before relying on this report.", 9, { color: "#62626a" });
+  doc.save("prova-report.pdf");
 }

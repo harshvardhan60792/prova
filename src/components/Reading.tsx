@@ -124,7 +124,7 @@ export default function Reading({ r, onFollow }: { r: Research; onFollow: (q: st
                 </div>
               ))}
             </details>
-            <p className="limits">{r.note} Paper Trail reviews the abstracts of published studies. AI verification can make mistakes, so consult the original study before relying on a result.</p>
+            <p className="limits">{r.note} Prova reviews the abstracts of published studies. AI verification can make mistakes, so consult the original study before relying on a result.</p>
           </>
         )}
       </article>

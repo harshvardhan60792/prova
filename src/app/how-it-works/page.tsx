@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Nav from "@/components/Nav";
 import Playground from "@/components/Playground";
 
-export const metadata: Metadata = { title: "How it works. Paper Trail" };
+export const metadata: Metadata = { title: "How it works. Prova" };
 
 export default function HowItWorks() {
   return (
@@ -10,7 +10,7 @@ export default function HowItWorks() {
       <Nav action="Get started" here />
       <main className="explain">
         <h1>Evidence first. Every time.</h1>
-        <p className="intro">Most AI answers from memory. Paper Trail finds the evidence first, then writes only from what it found. The technique is called retrieval-augmented generation, or RAG.</p>
+        <p className="intro">Most AI answers from memory. Prova finds the evidence first, then writes only from what it found. The technique is called retrieval-augmented generation, or RAG.</p>
 
         <h2>Four specialists. One report.</h2>
         <ol className="steps">
@@ -34,7 +34,7 @@ export default function HowItWorks() {
         </ul>
 
         <h2>Clear about its limits.</h2>
-        <p>Paper Trail reviews the abstracts of published studies, not their full text, and a focused selection rather than everything in print. Verification confirms that a claim matches its source. It does not judge the quality of the study, and it can make mistakes.</p>
+        <p>Prova reviews the abstracts of published studies, not their full text, and a focused selection rather than everything in print. Verification confirms that a claim matches its source. It does not judge the quality of the study, and it can make mistakes.</p>
       </main>
     </>
   );

@@ -7,7 +7,7 @@ import Glass from "./Glass";
 import World, { type WorldHandle } from "./World";
 
 const STEPS = [
-  ["Millions of papers. One question.", "Paper Trail searches arXiv and Europe PMC in seconds and brings the most relevant studies together."],
+  ["Millions of papers. One question.", "Prova searches arXiv and Europe PMC in seconds and brings the most relevant studies together."],
   ["Only the strongest evidence.", "Every passage is ranked by meaning, not just keywords. The twelve most relevant move forward."],
   ["Written from the source.", "Your report is composed from those passages alone, with every claim linked to the study behind it."],
   ["No evidence. No place in your report.", "A second, independent AI model tests each claim against its source. Anything unsupported is shredded."],
