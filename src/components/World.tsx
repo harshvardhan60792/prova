@@ -26,6 +26,10 @@ export class WorldHandle {
     this.sheet = i;
     this.scene?.read(i);
   }
+  /** Where a paper is on screen, for anything drawn on top of it. */
+  quad(i: number) {
+    return this.scene?.quad(i) ?? null;
+  }
   attach(scene: PaperWorld | null) {
     this.scene = scene;
     scene?.go(this.p, true);

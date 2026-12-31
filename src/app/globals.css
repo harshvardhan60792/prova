@@ -132,12 +132,30 @@ a { color: inherit; text-underline-offset: 3px; }
 .saved .del { color: color-mix(in srgb, var(--on) 70%, transparent); font-size: 14.5px; }
 
 /* While the agents work */
-.working { min-height: 100svh; padding: 100px var(--edge) 40px; display: flex; align-items: center; }
+.working { position: relative; z-index: 1; min-height: 100svh; padding: 100px var(--edge) 40px; display: flex; align-items: center; }
 .working .asked { margin: 0 0 14px; font-size: 16px; color: color-mix(in srgb, var(--on) 78%, transparent); }
 .working ul { display: grid; gap: 10px; margin-top: 20px; font-size: 16px; line-height: 1.4; color: color-mix(in srgb, var(--on) 88%, transparent); }
 .working li + li { border-top: 1px solid color-mix(in srgb, var(--on) 14%, transparent); padding-top: 10px; }
 .working li { animation: arrive .7s var(--glide) backwards; }
 @keyframes arrive { from { opacity: 0; transform: translateY(10px); } }
+
+/* The agents, drawn as cursors (see src/scene/Crew.ts) */
+.crew { position: fixed; inset: 0; width: 100vw; height: 100svh; pointer-events: none; z-index: 0; }
+.crew[data-over] { z-index: 3; }
+.sheet[data-building] [data-build]:not([data-built]) { opacity: 0; }
+.sheet [data-built] { animation: typed .55s cubic-bezier(.3, .1, .2, 1); }
+@keyframes typed { from { clip-path: inset(-4px 100% -4px -4px); } to { clip-path: inset(-4px); } }
+.tools.crew-bar { gap: 14px; padding: 13px 22px 13px 24px; font-size: 15px; font-weight: 500; white-space: nowrap; }
+.crew-bar div { display: flex; }
+.crew-bar i { width: 15px; height: 15px; border-radius: 50%; margin-left: -5px; box-shadow: 0 0 0 2px var(--ground); background: var(--evidence); }
+.crew-bar i:nth-child(2) { background: var(--reject); }
+.crew-bar i:nth-child(3) { background: #8fdcae; }
+.crew-bar i:nth-child(4) { background: var(--on); }
+.crew-bar p { min-width: 180px; font-variant-numeric: tabular-nums; }
+.crew-bar progress { appearance: none; width: 84px; height: 4px; border: 0; border-radius: 9px; overflow: hidden; background: color-mix(in srgb, var(--on) 22%, transparent); }
+.crew-bar progress::-webkit-progress-bar { background: transparent; }
+.crew-bar progress::-webkit-progress-value { background: var(--on); transition: width .5s var(--glide); }
+.crew-bar progress::-moz-progress-bar { background: var(--on); }
 
 /* What is being read right now: a real title, or the real lines found in it */
 .showing { margin-top: 20px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--on) 14%, transparent); height: 118px; overflow: hidden; }

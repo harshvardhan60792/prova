@@ -147,14 +147,25 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
     row.querySelector("a")?.focus({ preventScroll: true });
   };
 
+  // Live research builds the page block by block. An opened report is simply there.
+  const [building, setBuilding] = useState(() => checking && !matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => {
+    if (!building) return;
+    const t = setTimeout(() => setBuilding(false), 3800);
+    return () => clearTimeout(t);
+  }, [building]);
+  const [live] = useState(checking);
+  const block = (id: string) => (live ? id : undefined);
+  const checked = Object.keys(r.checks).length;
+
   const row = { passages: r.passages, papers: r.papers, cite };
   return (
     <main className="reading">
-      <article className="sheet" ref={sheet} onClick={jump}>
+      <article className="sheet" ref={sheet} onClick={jump} data-building={building || undefined}>
         {r.shared && <p className="shared">Shared report. It was made in another person's browser, so check the sources or <button onClick={onHome}>research it yourself</button>.</p>}
         <p className="asked">{r.question}</p>
-        <h1>{draft.title}</h1>
-        <ClaimRow {...row} lead claim={draft.answer} check={r.checks[draft.answer.id]} before={r.revised[draft.answer.id]} active={active === draft.answer.id} scan={!started && verifying === draft.answer.id} />
+        <h1 data-build={block("title")} data-kind="Title">{draft.title}</h1>
+        <ClaimRow {...row} lead build={block("A")} refining={r.phase === "fix" && r.checks[draft.answer.id]?.verdict === "weak"} claim={draft.answer} check={r.checks[draft.answer.id]} before={r.revised[draft.answer.id]} active={active === draft.answer.id} scan={!started && verifying === draft.answer.id} />
         <p className="tally" role="status">
           {r.phase === "check" ? (started ? `${Object.keys(r.checks).length} of ${claims.length} claims checked` : `Comparing ${claims.length} claims with their sources`)
             : r.phase === "fix" ? "Refining partly supported claims"
@@ -163,8 +174,8 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
         {!checking && <Balance studies={r.studies} papers={r.papers} mode={r.mode} cite={cite} />}
         {draft.sections.map((s) => kept(s.claims) && (
           <section key={s.subQuestionId + s.heading}>
-            <h2>{s.heading}</h2>
-            {s.claims.map((c) => <ClaimRow key={c.id} {...row} claim={c} check={r.checks[c.id]} before={r.revised[c.id]} active={active === c.id} scan={!started && verifying === c.id} />)}
+            <h2 data-build={block(`h${s.subQuestionId}${s.heading}`)} data-kind="Heading">{s.heading}</h2>
+            {s.claims.map((c) => <ClaimRow key={c.id} {...row} build={block(c.id)} refining={r.phase === "fix" && r.checks[c.id]?.verdict === "weak"} claim={c} check={r.checks[c.id]} before={r.revised[c.id]} active={active === c.id} scan={!started && verifying === c.id} />)}
           </section>
         ))}
 
@@ -223,6 +234,13 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
         </div>
       </aside>
 
+      {checking && (
+        <Glass className="tools crew-bar">
+          <div aria-hidden="true"><i /><i /><i /><i /></div>
+          <p aria-hidden="true">{building && !checked ? "Building your report" : !checked ? "Comparing with sources" : r.phase === "fix" ? "Refining claims" : `${checked} of ${claims.length} claims checked`}</p>
+          <progress max={claims.length} value={checked} aria-label="Claims checked" />
+        </Glass>
+      )}
       {!checking && (
         <Glass className="tools">
           <Menu label="Export" items={[

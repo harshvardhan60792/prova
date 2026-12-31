@@ -5,6 +5,7 @@ import { loadReports, storeReports } from "@/lib/library";
 import type { Report } from "@/lib/types";
 import { useResearch } from "@/lib/useResearch";
 import type { AskOptions } from "./Ask";
+import Agents from "./Agents";
 import Nav from "./Nav";
 import Reading from "./Reading";
 import { scrollPage } from "./SmoothScroll";
@@ -20,6 +21,8 @@ export default function Home({ examples }: { examples: Report[] }) {
   const [saved, setSaved] = useState<Report[]>([]);
   const [ask, setAsk] = useState(BLANK);
   const [run, setRun] = useState(0);
+  /** The run that is, or was, live research, as opposed to an opened report. */
+  const [working, setWorking] = useState(-1);
   const [notice, setNotice] = useState("");
   const [world] = useState(() => new WorldHandle());
 
@@ -67,7 +70,8 @@ export default function Home({ examples }: { examples: Report[] }) {
   }, [phase, createdAt, shared]);
 
   const begin = (o: AskOptions) => {
-    setRun((n) => n + 1);
+    setRun(run + 1);
+    setWorking(run + 1);
     setNotice("");
     if (location.hash !== "#research") history.pushState(null, "", "#research");
     scrollPage(0);
@@ -91,6 +95,7 @@ export default function Home({ examples }: { examples: Report[] }) {
     <>
       <Nav onHome={home} action={phase === "idle" ? "Get started" : "New question"} />
       {scene && <World handle={world} clear={phase === "idle"} papers={titles} best={best} />}
+      {phase !== "idle" && phase !== "error" && run === working && <Agents key={run} r={state} world={world} />}
       <div>
         {phase === "idle" ? (
           <>

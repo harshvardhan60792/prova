@@ -98,6 +98,7 @@ export class PaperWorld {
   private observer: ResizeObserver;
   private watcher: IntersectionObserver;
   private tmp = new THREE.Object3D();
+  private corner = new THREE.Vector3();
 
   constructor(private host: HTMLElement, private opts: WorldOptions) {
     this.colors = readPalette(host);
@@ -174,6 +175,33 @@ export class PaperWorld {
   read(i: number) {
     this.reading = this.opts.still ? -1 : i;
     this.run();
+  }
+
+  /** The four corners of a sheet on screen, clockwise from the top left. Null when it is out of sight. */
+  quad(i: number): number[] | null {
+    const q = this.corners(i);
+    if (!q) return null;
+    const x = (q[0] + q[4]) / 2;
+    const y = (q[1] + q[5]) / 2;
+    for (let k = 0; k < FOUND; k++) {
+      if (k === i || this.near[k] < Math.max(0.3, this.near[i])) continue;
+      const f = this.corners(k);
+      if (f && x > f[0] - 10 && x < f[4] + 10 && y > f[1] - 10 && y < f[5] + 10) return null; // behind the page being read
+    }
+    return q;
+  }
+
+  private corners(i: number): number[] | null {
+    const m = this.sheets[i];
+    if (!m?.visible) return null;
+    const { w, h } = this.size;
+    const out: number[] = [];
+    for (const [x, y] of [[-0.5, 0.7], [0.5, 0.7], [0.5, -0.7], [-0.5, -0.7]]) {
+      const v = this.corner.set(x * SW, y, 0.03).applyMatrix4(m.matrixWorld).project(this.camera);
+      if (v.z > 1) return null;
+      out.push(((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h);
+    }
+    return out;
   }
 
   /** Where the story should be. The scene glides there. */
@@ -614,7 +642,7 @@ export class PaperWorld {
   private judge(ms: number) {
     if (ms > 250 || this.queue.length) return; // a tab switch or page swap, not a slow device
     this.frame += (ms - this.frame) * 0.06;
-    if (++this.judged < 45 || this.frame < 21) return;
+    if (++this.judged < (this.frame > 38 ? 12 : 45) || this.frame < 21) return;
     this.judged = 0;
     this.frame = 16;
     const root = document.documentElement;
