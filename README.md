@@ -22,7 +22,8 @@ flowchart LR
 |---|---|---|
 | Plan | Splits the question into three that papers can answer | `src/lib/agents.ts` |
 | Search | Queries arXiv and Europe PMC, removes duplicates | `src/lib/papers.ts` |
-| Chunk | Cuts abstracts into three-sentence passages that overlap by one | `src/lib/chunk.ts` |
+| Shortlist | Keeps the best few papers for each question, by title meaning and keywords | `src/lib/retrieve.ts` |
+| Chunk | Cuts those abstracts into three-sentence passages that overlap by one | `src/lib/chunk.ts` |
 | Embed | Turns each passage into 512 numbers that stand for its meaning | `src/lib/embed.ts` |
 | Retrieve | Ranks passages by meaning (cosine similarity) and keywords (BM25), then merges both rankings | `src/lib/retrieve.ts` |
 | Write | Writes claims from those passages only, each with passage ids | `src/lib/agents.ts` |

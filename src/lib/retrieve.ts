@@ -37,6 +37,30 @@ function ranks(scores: number[]): Map<number, number> {
   return new Map(order.map(({ i }, r) => [i, r + 1]));
 }
 
+/** Reciprocal Rank Fusion: adds 1 / (60 + rank) from the meaning list and the keyword list. */
+function fuse(meaning: number[], words: number[]): { i: number; score: number }[] {
+  const byMeaning = ranks(meaning);
+  const byWords = ranks(words);
+  return meaning
+    .map((_, i) => ({ i, score: 1 / (60 + byMeaning.get(i)!) + (words[i] > 0 ? 1 / (60 + byWords.get(i)!) : 0) }))
+    .sort((x, y) => y.score - x.score);
+}
+
+/**
+ * Shortlist: compares each question with paper titles (meaning) and full
+ * abstracts (keywords) and keeps the best few papers. Titles are short, so this
+ * is quick, and it saves embedding every abstract we found.
+ */
+function shortlist(plan: SubQuestion[], questions: number[][], papers: Paper[], titles: number[][], perQuestion: number): Paper[] {
+  const texts = papers.map((p) => `${p.title}. ${p.abstract}`);
+  const keep = new Set<number>();
+  plan.forEach((q, qi) => {
+    const order = fuse(titles.map((t) => cosine(questions[qi], t)), bm25(`${q.question} ${q.keywords}`, texts));
+    order.slice(0, perQuestion).forEach(({ i }) => keep.add(i));
+  });
+  return papers.filter((_, i) => keep.has(i));
+}
+
 /**
  * RAG step 3: retrieval.
  * Scores every chunk two ways (meaning and keywords), then merges the two
@@ -49,34 +73,32 @@ export async function retrieve(
   embedFn: (texts: string[]) => Promise<number[][]>,
   perQuestion = 4,
 ): Promise<{ passages: Passage[]; chunkCount: number }> {
-  const chunks = papers.flatMap((p) =>
+  if (!papers.length || !plan.length) return { passages: [], chunkCount: 0 };
+  const first = await embedFn([...plan.map((q) => q.question), ...papers.map((p) => p.title)]);
+  const questions = first.slice(0, plan.length);
+  const best = shortlist(plan, questions, papers, first.slice(plan.length), perQuestion);
+
+  const chunks = best.flatMap((p) =>
     chunkText(p.abstract).map((text, i) => ({ id: `${p.id}#${i}`, paperId: p.id, title: p.title, text })),
   );
-  if (!chunks.length || !plan.length) return { passages: [], chunkCount: 0 };
+  if (!chunks.length) return { passages: [], chunkCount: 0 };
 
   // The title goes in front so a chunk saying "it improved recall" keeps its context.
   const searchable = chunks.map((c) => `${c.title}. ${c.text}`);
-  const vectors = await embedFn([...plan.map((q) => q.question), ...searchable]);
-  const chunkVectors = vectors.slice(plan.length);
+  const chunkVectors = await embedFn(searchable);
 
   const passages: Passage[] = [];
   const used = new Set<string>();
   plan.forEach((q, qi) => {
-    const meaning = chunkVectors.map((v) => cosine(vectors[qi], v));
+    const meaning = chunkVectors.map((v) => cosine(questions[qi], v));
     const words = bm25(`${q.question} ${q.keywords}`, searchable);
-    const meaningRank = ranks(meaning);
     const wordRank = ranks(words);
-    const fused = chunks
-      .map((c, i) => ({
-        c,
-        i,
-        score: 1 / (60 + meaningRank.get(i)!) + (words[i] > 0 ? 1 / (60 + wordRank.get(i)!) : 0),
-      }))
-      .sort((x, y) => y.score - x.score);
+    const fused = fuse(meaning, words);
 
     const perPaper = new Map<string, number>();
     let taken = 0;
-    for (const { c, i } of fused) {
+    for (const { i } of fused) {
+      const c = chunks[i];
       if (taken === perQuestion) break;
       const fromPaper = perPaper.get(c.paperId) ?? 0;
       // At most one passage per paper per question, so the report draws on several papers.

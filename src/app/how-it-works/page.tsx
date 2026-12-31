@@ -15,7 +15,7 @@ export default function HowItWorks() {
         <h2>What happens to your question</h2>
         <ol className="steps">
           <li><strong>The Planner</strong> splits it into three smaller questions.</li>
-          <li><strong>The Searcher</strong> finds papers on arXiv and Europe PMC and cuts each abstract into short passages. It turns every passage into 512 numbers that stand for its meaning, then keeps the passages closest to your question. Keyword matches count too.</li>
+          <li><strong>The Searcher</strong> finds papers on arXiv and Europe PMC, shortlists the best ones, and cuts their abstracts into short passages. It turns every passage into 512 numbers that stand for its meaning, then keeps the passages closest to your question. Keyword matches count too.</li>
           <li><strong>The Writer</strong> sees only those passages. Every claim must name the ones it used.</li>
           <li><strong>The Checker</strong>, a different AI model, compares each claim with its passages and must copy out a quote as proof. Ordinary code then confirms the quote is really there.</li>
         </ol>
