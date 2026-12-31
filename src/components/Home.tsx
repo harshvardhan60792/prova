@@ -7,6 +7,7 @@ import { useResearch } from "@/lib/useResearch";
 import type { AskOptions } from "./Ask";
 import Agents from "./Agents";
 import Nav from "./Nav";
+import Progress from "./Progress";
 import Reading from "./Reading";
 import { scrollPage } from "./SmoothScroll";
 import Story from "./Story";
@@ -91,11 +92,14 @@ export default function Home({ examples }: { examples: Report[] }) {
     return [...new Set(state.passages.map((p) => at.get(p.paperId) ?? 99))].filter((i) => i < 30);
   }, [state.papers, state.passages]);
 
+  const close = state.papers.filter((p) => p.url && !state.dropped.includes(p.id)).slice(0, 5);
+
   return (
     <>
       <Nav onHome={home} action={phase === "idle" ? "Get started" : "New question"} />
       {scene && <World handle={world} clear={phase === "idle"} papers={titles} best={best} />}
       {phase !== "idle" && phase !== "error" && run === working && <Agents key={run} r={state} world={world} />}
+      {!["idle", "error", "done"].includes(phase) && <Progress key={`p${run}`} r={state} />}
       <div>
         {phase === "idle" ? (
           <>
@@ -111,6 +115,12 @@ export default function Home({ examples }: { examples: Report[] }) {
             <h1>{state.error}</h1>
             <button className="btn" onClick={() => begin(ask)}>Try again</button>
             <button className="btn plain" onClick={leave}>Edit question</button>
+            {close.length > 0 && (
+              <section>
+                <h2>Closest studies</h2>
+                <ul>{close.map((p) => <li key={p.id}><a href={p.url} target="_blank" rel="noreferrer">{p.title}</a></li>)}</ul>
+              </section>
+            )}
           </main>
         ) : state.draft ? (
           <Reading key={run} r={state} onFollow={follow} onHome={home} />

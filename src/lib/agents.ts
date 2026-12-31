@@ -16,24 +16,57 @@ const planSchema = z.object({
     .max(5),
 });
 
-export async function runPlanner(question: string, mode: Mode = "ask"): Promise<{ plan: SubQuestion[]; yesNo: boolean; topic: string }> {
+export async function runPlanner(question: string, mode: Mode = "ask", tried: string[] = []): Promise<{ plan: SubQuestion[]; yesNo: boolean; topic: string }> {
   const out = await askJson({
     models: MODELS.writer,
     schema: planSchema,
     maxTokens: 900,
     system: `You plan research. Split the user's question into exactly 3 sub-questions that published papers could answer and that together answer it.
-For each, give "keywords": 2 to 4 plain search words for a paper database. Fewer words find more papers. No quotes or operators.
+Read the question generously: it may be casual, misspelt or use slang. Work out what the person wants to know, and keep every sub-question on that.
+For each, give "keywords": 2 or 3 plain search words for a paper database, the most important first. No quotes or operators.
+Use the words researchers put in their titles, not everyday ones. For example "detan" becomes "hyperpigmentation treatment" or "skin lightening agents", "gym gains" becomes "muscle hypertrophy training", "hair fall" becomes "alopecia treatment". Leave out words like "best", "effective" and "way".
+Make the three sets of keywords clearly different, so that one bad guess cannot spoil the search.
+The first sub-question must stay on exactly what was asked, not a related medical condition. For "detan" that is skin darkened by the sun, with keywords such as "ultraviolet tanning pigmentation".
 Always write sub-questions and keywords in English, whatever language the question is in.
 "topic": the 2 or 3 words that any paper on the whole question would have in its title, such as "yoga back pain".
 Set "yesNo" to true if the question itself can be answered yes or no.
 ${mode === "claim" ? "The input is a statement someone wants tested, not a question. Make sub-questions that could find evidence for it AND against it." : ""}
-Set "researchable" to false with no sub-questions if it is not something research papers could inform (small talk, private facts, tasks like "write code").
+Everyday questions count: health, looks, food, fitness, study habits, money, relationships, animals, technology and "how do I" questions are researchable whenever any study could inform them.
+Set "researchable" to false with no sub-questions only for small talk, private facts, today's news or prices, or tasks like "write code".
 ${DATA_RULE}
 Reply as JSON: {"researchable": true, "yesNo": true, "topic": "...", "subQuestions": [{"question": "...", "keywords": "..."}]}`,
-    user: `<question>${question}</question>`,
+    user: `<question>${question}</question>${tried.length ? `\nThese searches found nothing useful: ${tried.join("; ")}. Use different, broader research terms for the same question.` : ""}`,
   });
   if (!out.researchable) return { plan: [], yesNo: false, topic: "" };
   return { plan: out.subQuestions.slice(0, 3).map((q, i) => ({ id: `Q${i + 1}`, ...q })), yesNo: out.yesNo || mode === "claim", topic: out.topic };
+}
+
+/* ---------- Screening ---------- */
+
+const screenSchema = z.object({ useful: z.array(z.coerce.number()).default([]), close: z.array(z.coerce.number()).default([]) });
+
+/**
+ * Corrective RAG: before anything is written, an AI reads the titles and throws
+ * out papers that only share a word with the question. If too few are left, the
+ * caller searches again. Returns paper ids.
+ */
+export async function runScreen(question: string, papers: Paper[]): Promise<{ useful: string[]; close: string[] }> {
+  const out = await askJson({
+    models: MODELS.reader,
+    schema: screenSchema,
+    maxTokens: 500,
+    system: `You screen search results for a research question. The question may be casual or use slang: work out what the person wants to know.
+Sort the numbered papers by title:
+"useful": the paper would help answer the question itself.
+"close": the paper is on a neighbouring subject, such as a different condition with a similar treatment.
+Leave out everything else, above all papers that merely share a word with the question.
+${DATA_RULE}
+Reply as JSON: {"useful": [1, 4], "close": [2]}`,
+    user: `<question>${question}</question>\n${papers.map((p, i) => `${i + 1}. ${p.title.slice(0, 160)}`).join("\n")}`,
+  });
+  const ids = (list: number[]) => [...new Set(list)].flatMap((n) => papers[n - 1]?.id ?? []);
+  const useful = ids(out.useful);
+  return { useful, close: ids(out.close).filter((id) => !useful.includes(id)) };
 }
 
 /* ---------- Writer ---------- */
@@ -54,6 +87,9 @@ const draftSchema = z.object({
   next: z.array(z.string().max(200)).max(5).catch([]).default([]),
 });
 
+/** Removes our internal passage ids, such as "[P2, P4]", when the Writer leaves them in a sentence. */
+export const plainText = (s: string) => s.replace(/\s*[[(]\s*P\d+(?:\s*(?:,|and|;|-|–)\s*P\d+)*\s*[\])]/g, "").trim();
+
 const passageBlock = (p: Passage, papers: Map<string, Paper>) =>
   `<passage id="${p.id}" for="${p.subQuestionId}" paper="${papers.get(p.paperId)?.title.replace(/"/g, "'") ?? ""}" kind="${papers.get(p.paperId)?.kind ?? "Study"}" cited="${papers.get(p.paperId)?.citations ?? "unknown"}">${p.text}</passage>`;
 
@@ -73,6 +109,7 @@ export async function runWriter(
 Write one section per sub-question, with 2 or 3 claims each. A claim is one plain sentence, two at most, stating one finding, and lists the ids of the passages it comes from.
 Draw on as many different papers as are relevant, and lead with reviews and trials ("kind") and well-cited work when there is a choice.
 Choose the findings that best help someone answer the main question. Report what was found, never just what a study set out to test. Leave out passages that are off the point.
+If the studies are about something close to the question but not the same, use them and say plainly in the answer what they studied, such as "These studies tested dark patches, not ordinary tans."
 Write for a curious reader with no background: everyday words, short sentences, and a few words of explanation for any technical term you cannot avoid. Leave out equipment and method details. Keep numbers exactly as given. Say who was studied when it matters, such as animals, patients or a small group.
 Never mention passages or their ids in the text; ids go only in "passageIds".
 Write everything in the language of the main question.
@@ -96,14 +133,14 @@ Write the title, answer, every heading, every claim and "next" in the same langu
   const real = (ids: string[]) => [...new Set(ids)].filter((id) => known.has(id));
   const draft: Draft = {
     title: out.title,
-    answer: { id: "A", text: out.answer.text, passageIds: real(out.answer.passageIds) },
+    answer: { id: "A", text: plainText(out.answer.text), passageIds: real(out.answer.passageIds) },
     sections: out.sections
       .map((s) => ({
         ...s,
         // Drop invented passage ids here. A claim left with no source fails the check below.
-        claims: s.claims.map((c) => ({
+        claims: s.claims.filter((c) => !/\b(?:provided|given|these) passages\b/i.test(c.text)).map((c) => ({
           id: `C${++n}`,
-          text: c.text,
+          text: plainText(c.text),
           passageIds: real(c.passageIds),
         })),
       }))

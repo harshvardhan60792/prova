@@ -4,6 +4,6 @@ import { embed } from "@/lib/embed";
 import { retrieve } from "@/lib/retrieve";
 
 export const maxDuration = 60;
-export const POST = handler(z.object({ plan, papers: z.array(paper).max(40) }), (b) =>
+export const POST = handler(z.object({ plan, papers: z.array(paper).max(72) }), (b) =>
   retrieve(b.plan, b.papers, embed),
 );

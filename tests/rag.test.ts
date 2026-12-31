@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { chunkText, splitSentences } from "../src/lib/chunk";
 import { cosine, embed } from "../src/lib/embed";
 import { bm25, retrieve, strength } from "../src/lib/retrieve";
-import { hideIds, quoteExists, strayFigures, settleVerdict } from "../src/lib/agents";
+import { hideIds, plainText, quoteExists, strayFigures, settleVerdict } from "../src/lib/agents";
 import { dedupe, parseArxiv, parseEuropePmc } from "../src/lib/papers";
 import { apa, apaName, bibtex, csv, ris } from "../src/lib/cite";
 import { pack, unpack } from "../src/lib/share";
@@ -197,4 +197,36 @@ describe("share links", () => {
     await expect(pack(bad).then(unpack)).rejects.toThrow();
     await expect(unpack("abc")).rejects.toThrow();
   });
+});
+
+import { sentences, score } from "../src/lib/speech";
+import { shortlisted } from "../src/lib/screen";
+
+describe("listening", () => {
+  it("splits long text into short pieces without losing words", () => {
+    const text = `Short one. ${"many words here, ".repeat(30)}end.`;
+    const parts = sentences(text);
+    expect(parts.every((p) => p.length <= 190)).toBe(true);
+    expect(parts.join(" ").replace(/\s+/g, " ")).toBe(text.replace(/\s+/g, " "));
+  });
+  it("prefers lifelike voices", () => {
+    expect(score({ name: "Microsoft Ava Online (Natural)", localService: false })).toBeGreaterThan(score({ name: "Microsoft David", localService: true }));
+  });
+});
+
+describe("screening", () => {
+  const p = (id: string, source = "arXiv") => ({ id, title: id, authors: [], year: "2020", url: "", abstract: "", source }) as never;
+  const all = [p("a"), p("b"), p("c"), p("d"), p("mine", "Your PDF")];
+  it("drops off-topic papers but never your own PDF", () => {
+    expect(shortlisted(all, ["a", "c"], ["b"]).map((x) => x.id)).toEqual(["a", "c", "mine"]);
+  });
+  it("fills in with neighbouring papers when little is on topic", () => {
+    expect(shortlisted(all.slice(0, 4), ["a"], ["d"]).map((x) => x.id)).toEqual(["a", "d"]);
+  });
+});
+
+it("removes internal passage ids from the Writer's sentences", () => {
+  expect(plainText("Peels help some people. [P2, P4]")).toBe("Peels help some people.");
+  expect(plainText("Vitamin C (P3 and P5) lightens skin.")).toBe("Vitamin C lightens skin.");
+  expect(plainText("Protein P53 (2019) matters.")).toBe("Protein P53 (2019) matters.");
 });

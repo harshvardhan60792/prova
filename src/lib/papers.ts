@@ -125,8 +125,11 @@ async function searchEuropePmc(keywords: string, since?: number, strong = false)
   const strongest = strong ? "" : `${about.slice(0, -1)} AND (${STRONG.map((t) => `PUB_TYPE:"${t}"`).join(" OR ")}))`;
   const [close, cited, trusted] = await Promise.all([find(about, PER_SOURCE), find(`${about} sort_cited:y`, PER_SOURCE), strongest ? find(`${strongest} sort_cited:y`, 4) : []]);
   const best = dedupe([...close.slice(0, 3), ...trusted.slice(0, 3), ...cited, ...close]).slice(0, PER_EUROPE);
-  // Nothing with every word in the title or abstract: allow them anywhere in the text.
-  return best.length ? best : find(`${words(keywords).join(" AND ")} AND HAS_ABSTRACT:Y${years}${only}`, PER_SOURCE);
+  if (best.length > 2) return best;
+  // Too narrow: drop the last word, which matters least, before anything looser.
+  const w = words(keywords);
+  if (w.length > 2) return dedupe([...best, ...await searchEuropePmc(w.slice(0, -1).join(" "), since, strong)]).slice(0, PER_EUROPE);
+  return best.length ? best : find(`${w.join(" AND ")} AND HAS_ABSTRACT:Y${years}${only}`, PER_SOURCE);
 }
 
 /** The best-known reviews and trials on the whole topic, so a report never misses the landmark work. */

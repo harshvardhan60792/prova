@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 export interface Item { label: string; note?: string; run: () => void }
 
 /** A button that opens a short list of actions above it. */
-export default function Menu({ label, items }: { label: string; items: Item[] }) {
+export default function Menu({ label, items, quiet }: { label: string; items: Item[]; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -29,7 +29,7 @@ export default function Menu({ label, items }: { label: string; items: Item[] })
   };
   return (
     <div className="menu" ref={root} onKeyDown={keys}>
-      <button className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
+      <button className={quiet ? undefined : "btn"} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>
       {open && (
         <div role="menu" aria-label={label} className="menu-list">
           {items.map((i) => (

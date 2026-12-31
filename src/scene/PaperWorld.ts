@@ -32,6 +32,9 @@ function shot(p: number, k: number): number {
   return mix(a[k], b[k], t * t * (3 - 2 * t));
 }
 
+/** What a cursor can do to a paper: look at it, carry it to the wall, throw it out, or mark its best line. */
+export type Deed = "look" | "place" | "toss" | "ink";
+
 interface Pose { x: number; y: number; z: number; rx: number; ry: number; rz: number; s: number }
 const pose = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, s = 1): Pose => ({ x, y, z, rx, ry, rz, s });
 const between = (a: Pose, b: Pose, t: number): Pose => ({
@@ -83,6 +86,10 @@ export class PaperWorld {
   /** The sheet being read, and how far forward each sheet has come. */
   private reading = -1;
   private near: number[] = Array(FOUND).fill(0);
+  /** With hands on, papers move because a cursor moved them: where each should be, and how far along it is. */
+  private hands = false;
+  private want: Record<Deed, number[]> = { look: [], place: [], toss: [], ink: [] };
+  private deed: Record<Deed, number[]> = { look: [], place: [], toss: [], ink: [] };
   private queue: (() => void)[] = [];
   private frame = 16;
   private judged = 0;
@@ -175,6 +182,28 @@ export class PaperWorld {
   read(i: number) {
     this.reading = this.opts.still ? -1 : i;
     this.run();
+  }
+
+  /** Hands the papers over to the cursors, starting afresh. */
+  setHands(on: boolean) {
+    this.hands = on && !this.opts.still;
+    for (const k of ["look", "place", "toss", "ink"] as Deed[]) { this.want[k] = Array(FOUND).fill(0); this.deed[k] = Array(FOUND).fill(0); }
+    this.run();
+  }
+
+  /** A cursor does something to a paper. The paper glides there by itself. */
+  act(deed: Deed, i: number, to = 1) {
+    this.want[deed][i] = to;
+    if (deed === "ink" && !to) this.deed.ink[i] = 0;
+    this.run();
+  }
+
+  /** Where the marked line on a sheet ends on screen, for the cursor drawing it. */
+  tip(i: number): [number, number] | null {
+    const m = this.lines[this.slot[i]];
+    if (!m?.visible) return null;
+    const v = this.corner.set(0.5, 0, 0).applyMatrix4(m.matrixWorld).project(this.camera);
+    return v.z > 1 ? null : [((v.x + 1) / 2) * this.size.w, ((1 - v.y) / 2) * this.size.h];
   }
 
   /** The four corners of a sheet on screen, clockwise from the top left. Null when it is out of sight. */
@@ -442,7 +471,10 @@ export class PaperWorld {
       const bow = col - (cols - 1) / 2;
       const wall = pose(bow * 1.24, ((rows - 1) / 2 - row) * 1.56, -3.4 + bow * bow * 0.16, 0, -bow * 0.13, 0);
       const late = (col + row) * 0.03;
-      let q = between(float, wall, span(p, 0.08 + late, 0.72 + late));
+      const { look, place, toss } = this.deed;
+      let q = between(float, wall, this.hands ? Math.max(ease(place[i]), span(p, 1.02 + late * 0.4, 1.3 + late * 0.4)) : span(p, 0.08 + late, 0.72 + late));
+      // Looked at: it turns to face you and comes a little closer.
+      if (this.hands && look[i] > 0.002) q = between(q, pose(q.x * 0.92, q.y * 0.92, Math.max(q.z, 0) + 1, 0, -this.stage.rotation.y, 0, 1.12), look[i]);
       const k = this.slot[i];
       if (k >= 0) {
         const c4 = k % bCols - (bCols - 1) / 2;
@@ -453,10 +485,14 @@ export class PaperWorld {
         q = between(q, pose(bow * 3, -9 - row, -24, 1.2, bow * 0.5, bow * 0.3), span(p, 1.05 + late * 0.7, 1.7));
       }
       q.y += hover(i) * span(p, 0.6, 1);
+      if (this.hands && toss[i] > 0.002) {
+        const k2 = toss[i] * toss[i];
+        q = { ...q, x: q.x + (bow < 0 ? -1 : 1) * k2 * 11, y: q.y + toss[i] * 1.6 - k2 * 9, z: q.z + toss[i] * 2.4, rx: q.rx + k2 * 1.4, rz: q.rz + (bow < 0 ? 1 : -1) * k2 * 2.6 };
+      }
       const n = ease(this.near[i]);
       if (n > 0) q = between(q, front, n);
       this.place(m, q);
-      if (m.userData.used !== false) m.visible = p < 2.9 && (k >= 0 || p < 1.72);
+      if (m.userData.used !== false) m.visible = p < 2.9 && (k >= 0 || p < 1.72) && !(this.hands && toss[i] > 0.985);
     });
 
     this.crowd.forEach((mesh, k) => {
@@ -495,7 +531,8 @@ export class PaperWorld {
       m.visible = sheet >= 0 && p > 1.55 && p < 2.98;
       if (!m.visible) return;
       const from = this.sheets[sheet];
-      const lit = span(p, 1.6 + i * 0.018, 1.86 + i * 0.018);
+      const ink = this.hands ? Math.max(0.0001, this.deed.ink[sheet]) : 1;
+      const lit = this.hands ? ink : span(p, 1.6 + i * 0.018, 1.86 + i * 0.018);
       const fly = span(p, 2.12 + i * 0.022, 2.62 + i * 0.022);
       const spot = i % spots;
       const third = Math.floor(i / spots);
@@ -511,7 +548,7 @@ export class PaperWorld {
         mix(fly > 0 ? 0.32 : from.position.z + 0.12, 0.42, fly) + arc * 1.5,
       );
       m.rotation.set(arc * 0.5, arc * c4 * 0.5, arc * 0.35 * c4);
-      m.scale.set(mix(0.98, 0.98 * size, fly) * lit, 0.25 * Math.max(0.001, held), 1);
+      m.scale.set(mix(0.98, 0.98 * size, fly) * lit, 0.25 * Math.max(0.001, this.hands ? 1 - settle : held), 1);
       const n = 1 - fly;
       if (this.near[sheet] > 0 && n > 0) {
         // The marked line stays on its page as the page comes forward.
@@ -522,6 +559,12 @@ export class PaperWorld {
         m.rotation.y = mix(m.rotation.y, turn, n);
         m.scale.x *= mix(1, grow, n);
         m.scale.y *= mix(1, grow, n);
+      }
+      if (ink < 1) {
+        // Drawn from the left, like a real marker stroke.
+        const back = (m.scale.x / ink) * (1 - ink) * 0.5;
+        m.position.x -= Math.cos(m.rotation.y) * back;
+        m.position.z += Math.sin(m.rotation.y) * back;
       }
     });
 
@@ -578,7 +621,7 @@ export class PaperWorld {
     const aside = span(p, 0.1, 0.85);
     const { w, h } = this.size;
     if (this.wide) this.camera.setViewOffset(w, h, -w * 0.15 * aside, 0, w, h);
-    else this.camera.setViewOffset(w, h, 0, h * (0.13 + 0.09 * (1 - this.room)) * aside, w, h);
+    else this.camera.setViewOffset(w, h, 0, h * (0.13 + 0.12 * (1 - this.room)) * aside, w, h);
     this.stage.rotation.y = shot(p, 3) + this.pointer.cx * 0.05;
     this.stage.rotation.x = shot(p, 4) + this.pointer.cy * 0.03;
     this.camera.position.set(0, shot(p, 1) * (this.wide ? 1 : 0.62), shot(p, 2) * this.pull);
@@ -623,6 +666,13 @@ export class PaperWorld {
     for (let i = 0; i < FOUND; i++) {
       const step = dt / 0.95;
       this.near[i] = clamp(this.near[i] + (i === this.reading ? step : -step));
+      if (this.hands) {
+        const { deed: d, want: w2 } = this;
+        d.look[i] += (w2.look[i] - d.look[i]) * (1 - Math.exp(-dt * 7));
+        d.place[i] = clamp(d.place[i] + (w2.place[i] ? dt / 0.85 : 0));
+        d.toss[i] = clamp(d.toss[i] + (w2.toss[i] ? dt / 0.9 : 0));
+        d.ink[i] = clamp(d.ink[i] + (w2.ink[i] ? dt / 0.75 : 0));
+      }
     }
     this.pointer.cx += (this.pointer.x - this.pointer.cx) * (1 - Math.exp(-dt * 3));
     this.pointer.cy += (this.pointer.y - this.pointer.cy) * (1 - Math.exp(-dt * 3));

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AppError } from "./llm";
 
 /* Limits on what a visitor can send, so nobody can use our key as a free chatbot. */
-export const question = z.string().trim().min(8, "Write a little more than that.").max(300, "Keep it under 300 characters.");
+export const question = z.string().trim().min(3, "Write a little more than that.").max(300, "Keep it under 300 characters.");
 export const subQuestion = z.object({ id: z.string().max(8), question: z.string().max(300), keywords: z.string().max(120) });
 export const mode = z.enum(["ask", "claim"]).default("ask");
 export const plan = z.array(subQuestion).min(1).max(3);
@@ -52,7 +52,8 @@ export function handler<S extends z.ZodType>(schema: S, run: (body: z.infer<S>) 
       if (tooMany(ip)) throw new AppError("You have reached the request limit. Please try again in ten minutes.", 429);
       const parsed = schema.safeParse(await req.json().catch(() => null));
       if (!parsed.success) throw new AppError(parsed.error.issues[0]?.message ?? "Bad request.", 400);
-      return Response.json(await run(parsed.data));
+      const out = await run(parsed.data);
+      return out instanceof Response ? out : Response.json(out);
     } catch (e) {
       if (e instanceof AppError) {
         return Response.json({ error: e.message, retryAfter: e.retryAfter }, { status: e.status });

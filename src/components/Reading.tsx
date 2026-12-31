@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apa, bibtex, csv, ris } from "@/lib/cite";
 import { allClaims, numberPapers } from "@/lib/report";
+import { sentences, Speaker, type Piece, type SpeechState } from "@/lib/speech";
 import { toReport, type Research } from "@/lib/useResearch";
 import Balance from "./Balance";
 import ClaimRow from "./Claims";
 import Glass from "./Glass";
 import Menu from "./Menu";
-import Pages from "./Pages";
+import Player from "./Player";
 import { scrollPage } from "./SmoothScroll";
 import Shred from "./Shred";
 import Studies from "./Studies";
@@ -17,10 +18,8 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
   const draft = r.draft!;
   const sheet = useRef<HTMLElement>(null);
   const [gone, setGone] = useState<string[]>([]);
-  const [active, setActive] = useState<string | null>(null);
   const [ask, setAsk] = useState("");
   const [said, setSaid] = useState("");
-  const [speaking, setSpeaking] = useState(false);
   const claims = useMemo(() => allClaims(draft), [draft]);
   const checking = r.phase === "check" || r.phase === "fix";
 
@@ -31,30 +30,7 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
   const good = claims.filter((c) => r.checks[c.id]?.verdict === "supported").length;
   const pending = rejected.filter((c) => !gone.includes(c.id));
 
-  // The claim nearest the reading line decides which page is open.
-  useEffect(() => {
-    if (checking) return;
-    let queued = 0;
-    const pick = () => {
-      queued = 0;
-      const rows = [...(sheet.current?.querySelectorAll<HTMLElement>("[data-claim]:not([data-inline])") ?? [])];
-      if (!rows.length) return;
-      const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 4;
-      const line = innerHeight * 0.36;
-      const best = scrollY < 8 ? rows[0] : end && rows.at(-1)!.getBoundingClientRect().bottom < innerHeight * 0.5 ? rows.at(-1)! : rows.reduce((a, b) => {
-        const gap = (e: HTMLElement) => { const q = e.getBoundingClientRect(); return Math.abs(q.top + q.height / 2 - line); };
-        return gap(b) < gap(a) ? b : a;
-      });
-      setActive(best.dataset.claim ?? null);
-    };
-    const on = () => { queued ||= requestAnimationFrame(pick); };
-    on();
-    addEventListener("scroll", on, { passive: true });
-    addEventListener("resize", on);
-    return () => { cancelAnimationFrame(queued); removeEventListener("scroll", on); removeEventListener("resize", on); };
-  }, [checking, draft]);
-
-  // The shredder takes the place of the sources only while it has a claim to destroy.
+  // The shredder rises only while it has a claim to destroy.
   const [shredding, setShredding] = useState(false);
   const busy = pending.length > 0;
   useEffect(() => {
@@ -62,22 +38,6 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
     return () => clearTimeout(t);
   }, [busy]);
 
-  // While claims are being verified, the page reads along: it moves through the
-  // claims still waiting and opens the source behind each one.
-  const [beat, setBeat] = useState(0);
-  useEffect(() => {
-    if (!checking) return;
-    const t = setInterval(() => setBeat((b) => b + 1), 1500);
-    return () => clearInterval(t);
-  }, [checking]);
-  const waiting = checking ? claims.filter((c) => (r.phase === "fix" ? r.checks[c.id]?.verdict === "weak" : !r.checks[c.id])) : [];
-  const verifying = waiting.length ? waiting[beat % waiting.length].id : null;
-  const latest = Object.keys(r.checks).at(-1);
-  const started = r.phase === "check" && latest !== undefined;
-  const focus = checking ? (started ? latest : verifying ?? draft.answer.id) : active;
-  const current = claims.find((c) => c.id === focus);
-  const firstPaper = r.passages.find((p) => p.id === current?.passageIds[0])?.paperId;
-  const openLeaf = Math.max(0, leaves.findIndex((l) => l.paper.id === firstPaper));
   const kept = (ids: { id: string }[]) => ids.some((c) => r.checks[c.id]?.verdict !== "unsupported");
 
   // Messages clear themselves, so an old one is never mistaken for a new one.
@@ -86,7 +46,6 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
     const t = setTimeout(() => setSaid(""), 5000);
     return () => clearTimeout(t);
   }, [said]);
-  useEffect(() => () => window.speechSynthesis?.cancel(), []);
 
   const papers = leaves.map((l) => l.paper);
   const copy = async (text: string, done: string) => {
@@ -116,19 +75,64 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
     }
     await copy(url, "Link copied");
   };
-  const listen = () => {
-    speechSynthesis.cancel();
-    if (speaking) { setSpeaking(false); return; }
-    // Short pieces, because some browsers stop partway through a long one.
-    const parts = [draft.title, ...claims.filter((c) => r.checks[c.id]?.verdict !== "unsupported").map((c) => c.text)];
-    parts.forEach((t, i) => {
-      const u = new SpeechSynthesisUtterance(t);
-      if (i === parts.length - 1) u.onend = () => setSpeaking(false);
-      u.onerror = () => setSpeaking(false);
-      speechSynthesis.speak(u);
-    });
-    setSpeaking(true);
-  };
+
+  /* Listening */
+  const speaker = useRef<Speaker | null>(null);
+  const [speech, setSpeech] = useState<SpeechState | null>(null);
+  useEffect(() => () => speaker.current?.dispose(), []);
+  const read = useCallback((list: { id: string; text: string }[], from?: string) => {
+    speaker.current ??= new Speaker(setSpeech);
+    const pieces: Piece[] = list.flatMap(({ id, text }) => sentences(text).map((t) => ({ id, text: t })));
+    speaker.current.load(pieces, from ? Math.max(0, pieces.findIndex((p) => p.id === from)) : 0);
+  }, []);
+  const spoken = (list: { id: string; text: string }[]) => list.filter((c) => r.checks[c.id]?.verdict !== "unsupported").map(({ id, text }) => ({ id, text }));
+  const part = (s: { heading: string; claims: { id: string; text: string }[] }) => [{ id: `h-${s.heading}`, text: s.heading }, ...spoken(s.claims)];
+  const sections = draft.sections.filter((s) => kept(s.claims));
+  const answers = r.followUps.map((f, i) => ({ heading: f.question, list: [{ id: `f${i}`, text: f.question }, ...f.claims.filter((c) => f.checks.find((k) => k.claimId === c.id)?.verdict !== "unsupported").map((c) => ({ id: `f${i}-${c.id}`, text: c.text }))] }));
+  const whole = [{ id: "title", text: draft.title }, ...spoken([draft.answer]), ...sections.flatMap(part), ...answers.flatMap((a) => a.list)];
+  const parts = [
+    { label: "Whole report", play: () => read(whole) },
+    { label: "Short answer", play: () => read(spoken([draft.answer])) },
+    ...sections.map((s) => ({ label: s.heading, play: () => read(part(s)) })),
+    ...answers.map((a) => ({ label: a.heading, play: () => read(a.list) })),
+  ];
+  const listening = speech !== null && speech.count > 0;
+  const at = listening ? speech.at : null;
+
+  // The page keeps up with the voice, unless you have scrolled somewhere yourself.
+  const moved = useRef(0);
+  useEffect(() => {
+    const on = () => { moved.current = Date.now(); };
+    addEventListener("wheel", on, { passive: true });
+    addEventListener("touchmove", on, { passive: true });
+    return () => { removeEventListener("wheel", on); removeEventListener("touchmove", on); };
+  }, []);
+  useEffect(() => {
+    const el = at && sheet.current?.querySelector(`[data-voice="${CSS.escape(at)}"]`);
+    if (!el || Date.now() - moved.current < 4000) return;
+    const b = el.getBoundingClientRect();
+    if (b.top < 90 || b.bottom > innerHeight - 130) scrollPage(b.top + scrollY - innerHeight * 0.3, true);
+  }, [at]);
+
+  // Select any words in the report to hear just those.
+  const [picked, setPicked] = useState<{ text: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (checking || !("speechSynthesis" in window)) return;
+    const look = () => {
+      const sel = getSelection();
+      const text = sel?.toString().replace(/\s+/g, " ").trim() ?? "";
+      if (!sel?.rangeCount || text.length < 3 || !sheet.current?.contains(sel.anchorNode)) { setPicked(null); return; }
+      const b = sel.getRangeAt(0).getBoundingClientRect();
+      if (b.bottom < 70 || b.top > innerHeight - 90) { setPicked(null); return; } // out of view
+      setPicked({ text: text.slice(0, 4000), x: Math.min(Math.max(b.left + b.width / 2, 80), innerWidth - 80), y: b.top > 130 ? b.top - 52 : b.bottom + 12 });
+    };
+    let t = 0;
+    const soon = () => { clearTimeout(t); t = window.setTimeout(look, 180); };
+    document.addEventListener("selectionchange", soon);
+    addEventListener("scroll", soon, { passive: true });
+    return () => { clearTimeout(t); document.removeEventListener("selectionchange", soon); removeEventListener("scroll", soon); };
+  }, [checking]);
+
   const submit = async (q: string) => {
     if (q.trim().length < 8 || r.following) return;
     setAsk(q);
@@ -151,9 +155,22 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
   const [building, setBuilding] = useState(() => checking && !matchMedia("(prefers-reduced-motion: reduce)").matches);
   useEffect(() => {
     if (!building) return;
-    const t = setTimeout(() => setBuilding(false), 3800);
-    return () => clearTimeout(t);
+    // Ends when the cursors have typed everything, or after nine seconds whatever happens.
+    const began = Date.now();
+    const t = setInterval(() => {
+      const left = sheet.current?.querySelectorAll<HTMLElement>("[data-build]:not([data-built])") ?? [];
+      if (left.length && Date.now() - began < 9000) return;
+      for (const el of left) { el.dataset.built = ""; el.style.mask = ""; }
+      setBuilding(false);
+    }, 250);
+    return () => clearInterval(t);
   }, [building]);
+  /** With the player open, clicking a claim plays from there. */
+  const hear = (e: React.MouseEvent) => {
+    if (!listening || (e.target as Element).closest("a, button, input, summary, .evidence") || getSelection()?.toString()) return;
+    const id = (e.target as Element).closest<HTMLElement>("[data-voice]")?.dataset.voice;
+    if (id && whole.some((p) => p.id === id)) read(whole, id);
+  };
   const [live] = useState(checking);
   const block = (id: string) => (live ? id : undefined);
   const checked = Object.keys(r.checks).length;
@@ -161,28 +178,28 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
   const row = { passages: r.passages, papers: r.papers, cite };
   return (
     <main className="reading">
-      <article className="sheet" ref={sheet} onClick={jump} data-building={building || undefined}>
+      <article className="sheet" ref={sheet} onClick={(e) => { jump(e); hear(e); }} data-listening={listening || undefined} data-building={building || undefined}>
         {r.shared && <p className="shared">Shared report. It was made in another person's browser, so check the sources or <button onClick={onHome}>research it yourself</button>.</p>}
         <p className="asked">{r.question}</p>
-        <h1 data-build={block("title")} data-kind="Title">{draft.title}</h1>
-        <ClaimRow {...row} lead build={block("A")} refining={r.phase === "fix" && r.checks[draft.answer.id]?.verdict === "weak"} claim={draft.answer} check={r.checks[draft.answer.id]} before={r.revised[draft.answer.id]} active={active === draft.answer.id} scan={!started && verifying === draft.answer.id} />
+        <h1 data-voice="title" data-speaking={at === "title" || undefined} data-build={block("title")} data-kind="Title">{draft.title}</h1>
+        <ClaimRow {...row} lead build={block("A")} refining={r.phase === "fix" && r.checks[draft.answer.id]?.verdict === "weak"} claim={draft.answer} check={r.checks[draft.answer.id]} before={r.revised[draft.answer.id]} speaking={at === draft.answer.id} />
         <p className="tally" role="status">
-          {r.phase === "check" ? (started ? `${Object.keys(r.checks).length} of ${claims.length} claims checked` : `Comparing ${claims.length} claims with their sources`)
+          {r.phase === "check" ? (checked ? `${Object.keys(r.checks).length} of ${claims.length} claims checked` : `Comparing ${claims.length} claims with their sources`)
             : r.phase === "fix" ? "Refining partly supported claims"
             : `${good} of ${claims.length} claims verified.${rejected.length ? ` ${rejected.length} removed.` : ""}`}
         </p>
         {!checking && <Balance studies={r.studies} papers={r.papers} mode={r.mode} cite={cite} />}
         {draft.sections.map((s) => kept(s.claims) && (
           <section key={s.subQuestionId + s.heading}>
-            <h2 data-build={block(`h${s.subQuestionId}${s.heading}`)} data-kind="Heading">{s.heading}</h2>
-            {s.claims.map((c) => <ClaimRow key={c.id} {...row} build={block(c.id)} refining={r.phase === "fix" && r.checks[c.id]?.verdict === "weak"} claim={c} check={r.checks[c.id]} before={r.revised[c.id]} active={active === c.id} scan={!started && verifying === c.id} />)}
+            <h2 data-voice={`h-${s.heading}`} data-speaking={at === `h-${s.heading}` || undefined} data-build={block(`h${s.subQuestionId}${s.heading}`)} data-kind="Heading">{s.heading}</h2>
+            {s.claims.map((c) => <ClaimRow key={c.id} {...row} build={block(c.id)} refining={r.phase === "fix" && r.checks[c.id]?.verdict === "weak"} claim={c} check={r.checks[c.id]} before={r.revised[c.id]} speaking={at === c.id} />)}
           </section>
         ))}
 
         {r.followUps.map((f, i) => (
           <section key={i} className="follow">
             <h2>{f.question}</h2>
-            {f.claims.map((c) => <ClaimRow key={c.id} inline claim={c} check={f.checks.find((k) => k.claimId === c.id)} passages={f.passages} papers={r.papers} cite={cite} />)}
+            {f.claims.map((c) => <ClaimRow key={c.id} inline voice={`f${i}-${c.id}`} speaking={at === `f${i}-${c.id}`} claim={c} check={f.checks.find((k) => k.claimId === c.id)} passages={f.passages} papers={r.papers} cite={cite} />)}
             {f.checks.every((c) => c.verdict === "unsupported") && <p>These studies do not provide a supported answer.</p>}
           </section>
         ))}
@@ -218,30 +235,18 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
                 </div>
               ))}
             </details>
-            <p className="limits">{r.note} Prova reviews the abstracts of published studies. AI verification can make mistakes, so consult the original study before relying on a result.</p>
+            <p className="limits">{r.note} Prova reviews the abstracts of published studies. AI verification can make mistakes, so consult the original study before relying on a result. Nothing here is medical advice.</p>
           </>
         )}
       </article>
 
-      <aside>
-        <div className="side" data-show={shredding ? "shredder" : "pages"}>
-          <div className="side-shred" inert={!shredding}>
-            <Shred slips={pending.map((c) => ({ id: c.id, text: c.text }))} onShred={(id) => setGone((g) => [...g, id])} />
-          </div>
-          <div className="side-pages" inert={shredding}>
-            <Pages leaves={leaves} active={openLeaf} passages={current ? r.passages.filter((p) => current.passageIds.includes(p.id)) : []} check={current && r.checks[current.id]} />
-          </div>
-        </div>
-      </aside>
+      <div className="side-shred" data-on={shredding || undefined} inert={!shredding}>
+        <Shred slips={pending.map((c) => ({ id: c.id, text: c.text }))} onShred={(id) => setGone((g) => [...g, id])} />
+      </div>
 
-      {checking && (
-        <Glass className="tools crew-bar">
-          <div aria-hidden="true"><i /><i /><i /><i /></div>
-          <p aria-hidden="true">{building && !checked ? "Building your report" : !checked ? "Comparing with sources" : r.phase === "fix" ? "Refining claims" : `${checked} of ${claims.length} claims checked`}</p>
-          <progress max={claims.length} value={checked} aria-label="Claims checked" />
-        </Glass>
-      )}
-      {!checking && (
+      {picked && <button className="hear" style={{ left: picked.x, top: picked.y }} onPointerDown={(e) => e.preventDefault()} onClick={() => { read([{ id: "picked", text: picked.text }]); getSelection()?.removeAllRanges(); setPicked(null); }}>Listen to selection</button>}
+      {listening && <Player s={speech} speaker={speaker.current!} parts={parts} onClose={() => speaker.current?.stop()} />}
+      {!checking && !listening && (
         <Glass className="tools">
           <Menu label="Export" items={[
             { label: "PDF", run: () => save(async () => (await import("@/lib/pdf")).toPdf(r, cite), "pdf") },
@@ -252,7 +257,7 @@ export default function Reading({ r, onFollow, onHome }: { onHome: () => void; r
             { label: "Copy BibTeX", note: "LaTeX", run: () => copy(papers.map(bibtex).join("\n\n"), "BibTeX copied") },
           ]} />
           <button onClick={share}>Share</button>
-          {"speechSynthesis" in window && <button onClick={listen}>{speaking ? "Stop" : "Listen"}</button>}
+          {"speechSynthesis" in window && <button onClick={() => read(whole)}>Listen</button>}
           <span role="status">{said}</span>
         </Glass>
       )}

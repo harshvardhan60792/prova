@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { allClaims, citedPapers } from "./report";
+import { ENOUGH, shortlisted } from "./screen";
 import type { Check, Claim, Draft, FollowUp, Mode, Paper, Passage, Report, Study, SubQuestion } from "./types";
 
 export type Phase = "idle" | "plan" | "search" | "read" | "write" | "check" | "fix" | "done" | "error";
@@ -30,11 +31,15 @@ export interface Research {
   /** Opened from a link, so it was made in someone else's browser. */
   shared: boolean;
   error: string;
+  /** On a second, wider search after the first found nothing useful. */
+  wider: boolean;
+  /** Papers found but set aside as off topic. */
+  dropped: string[];
 }
 
 const EMPTY: Research = {
   phase: "idle", question: "", mode: "ask", createdAt: "", followUps: [], following: false, followError: "", plan: [], papers: [], passages: [], chunkCount: 0, draft: null,
-  checks: {}, revised: {}, note: "", yesNo: false, studies: [], studying: false, next: [], shared: false, error: "",
+  checks: {}, revised: {}, note: "", yesNo: false, studies: [], studying: false, next: [], shared: false, error: "", wider: false, dropped: [],
 };
 
 async function call<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
@@ -118,42 +123,69 @@ export function useResearch(onSave: (r: Report) => void) {
     const { signal, set } = begin(req);
     const { question, mode, pdfs, recent, strong } = req;
     const searching = req.search || !pdfs.length;
-    try {
-      const { plan, yesNo, topic } = await call<{ plan: SubQuestion[]; yesNo: boolean; topic: string }>("plan", { question, mode }, signal);
+    /** One full pass, up to a written draft. Returns null when the studies found do not answer the question. */
+    const attempt = async (tried: string[], before: Paper[] = []) => {
+      const { plan, yesNo, topic } = await call<{ plan: SubQuestion[]; yesNo: boolean; topic: string }>("plan", { question, mode, tried }, signal);
       if (!plan.length) {
-        set({ phase: "error", error: "This one is outside published research. Try a question about how or why something works." });
-        return;
+        throw new Error("This one is outside published research. Try a question about how or why something works.");
       }
       set({ plan, yesNo, phase: searching ? "search" : "read", papers: searching ? [] : pdfs });
 
       const { papers: foundPapers, problems } = searching
         ? await call<{ papers: Paper[]; problems: string[] }>("search", { plan, topic, recent, strong }, signal)
         : { papers: [], problems: [] };
-      const papers = [...pdfs, ...foundPapers];
+      // A second search adds to what was useful the first time.
+      const had = new Set(foundPapers.map((p) => p.id));
+      const papers = [...pdfs, ...before.filter((p) => !had.has(p.id)), ...foundPapers];
       if (!papers.length) {
-        set({
-          phase: "error",
-          error: problems.length ? `${problems.join(" and ")} is not responding. Please try again in a minute.` : `No matching studies. Try broader terms${recent || strong ? ", or turn off the search filters" : ""}.`,
-        });
-        return;
+        if (!tried.length && !problems.length) return { plan };
+        throw new Error(problems.length ? `${problems.join(" and ")} is not responding. Please try again in a minute.` : `No matching studies. Try broader terms${recent || strong ? ", or turn off the search filters" : ""}.`);
       }
       set({ papers, phase: "read", note: problems.length ? `${problems.join(" and ")} was unavailable, so this report uses the remaining source.` : "" });
 
-      const [found] = await Promise.all([
-        call<{ passages: Passage[]; chunkCount: number }>("retrieve", { plan, papers }, signal),
-        wait(2400, signal), // long enough for the papers to line up
+      const [screened] = await Promise.all([
+        // Screening improves the report but is not essential, so a failure here keeps every paper.
+        searching
+          ? call<{ useful: string[]; close: string[] }>("screen", { question, papers: strip(papers.filter((p) => p.source !== "Your PDF")) }, signal)
+            .catch((e) => { if (signal.aborted) throw e; return { useful: papers.map((p) => p.id), close: [] }; })
+          : { useful: papers.map((p) => p.id), close: [] },
+        wait(2600, signal), // long enough for the papers to line up
       ]);
-      if (!found.passages.length) throw new Error("The studies found had no usable text. Please try another question.");
+      const good = papers.filter((p) => screened.useful.includes(p.id));
+      if (!tried.length && !pdfs.length && good.length < ENOUGH) return { plan, good };
+      const chosen = shortlisted(papers, screened.useful, screened.close);
+      const keep = new Set(chosen.map((p) => p.id));
+      set({ dropped: papers.filter((p) => !keep.has(p.id)).map((p) => p.id) });
+      if (!chosen.length) return { plan };
+      const [found] = await Promise.all([
+        call<{ passages: Passage[]; chunkCount: number }>("retrieve", { plan, papers: chosen }, signal),
+        wait(keep.size < papers.length ? 2200 : 600, signal), // time to see the off-topic papers go
+      ]);
+      if (!found.passages.length) return { plan };
       set({ ...found, phase: "write" });
 
       const [{ draft, next }] = await Promise.all([
-        call<{ draft: Draft; next: string[] }>("write", { question, mode, plan, papers: strip(papers), passages: found.passages }, signal),
+        call<{ draft: Draft; next: string[] }>("write", { question, mode, plan, papers: strip(chosen), passages: found.passages }, signal),
         wait(2600, signal),
       ]);
-      if (!draft.sections.length) throw new Error("These studies do not answer the question. Try rephrasing it.");
-      set({ draft, next, phase: "check" });
+      if (!draft.sections.length) return { plan };
+      return { plan, yesNo, papers: chosen, found, draft, next };
+    };
+    try {
+      let got = await attempt([]);
+      if (!got.draft) {
+        // The first words were wrong for this topic. Search once more with different ones.
+        set({ phase: "plan", wider: true, plan: [], papers: searching ? [] : pdfs, passages: [], dropped: [] });
+        got = await attempt(got.plan.map((q) => q.keywords), got.good);
+      }
+      if (!got.draft) throw new Error("No study we found answers this directly.");
+      const { yesNo, papers, found, draft, next } = got;
+      set({ draft, next, papers, phase: "check" }); // off-topic papers are left behind here
 
-      const first = await call<{ checks: Check[] }>("check", { claims: allClaims(draft), passages: found.passages }, signal);
+      const [first] = await Promise.all([
+        call<{ checks: Check[] }>("check", { claims: allClaims(draft), passages: found.passages }, signal),
+        wait(3400, signal), // the report is typed out before any verdict appears on it
+      ]);
       const shown = await reveal(first.checks, set, signal, {});
 
       let last: [Draft, Record<string, Check>] | null = null;

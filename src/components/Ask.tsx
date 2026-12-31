@@ -21,7 +21,7 @@ export default function Ask({ id, value, onChange, onStart, children }: {
   const set = (p: Partial<AskOptions>) => { setProblem(""); onChange({ ...value, ...p }); };
 
   const go = () => {
-    if (value.question.trim().length < 8) {
+    if (value.question.trim().length < 3) {
       const what = value.mode === "ask" ? "question" : "claim";
       setProblem(value.question.trim() ? `Add a little more detail to your ${what}.` : `Enter a ${what} to begin.`);
       box.current?.focus();

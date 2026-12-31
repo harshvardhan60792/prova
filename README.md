@@ -18,7 +18,8 @@ AI models often state false things confidently. Prova limits the model to passag
 - **Share a report** with a link. The report travels inside the link, so nothing is stored on a server.
 - **Narrow the search** to the last five years, or to reviews and trials only. Retracted papers and study protocols are left out.
 - **Ask in your own language.** The search runs in English and the report comes back in the language you used.
-- **Listen** to the report.
+- **Listen** to the whole report, one section or any words you select. Pause, resume, skip, change speed and choose a voice.
+- **Ask it your way.** Slang and spelling mistakes are fine: questions are turned into the terms researchers use.
 - **Come back later.** Finished reports are kept in your own browser.
 
 ## How it works
@@ -55,7 +56,11 @@ Three rules do not depend on AI at all. A claim with no real passage id is rejec
 
 `src/scene/PaperWorld.ts` draws everything with three.js, in real time. There is no video. The whole scene depends on one number, `progress`, from 0 to 5. On the home page, scrolling sets it. During a real search the agents set it, and the sheets carry the titles of the papers that were actually found. It stops drawing when the tab or the scene is out of view, and visitors who ask for reduced motion get still pictures.
 
-While a report is being made, `src/scene/Crew.ts` draws the agents as a crew of cursors. They are a picture of real work: they frame the papers that were found, show each paper's real match score, put the report together block by block, and go over the claims that are still being checked.
+While a report is being made, `src/scene/Crew.ts` draws the agents as a crew of cursors. They do the moving: papers reach the wall because a cursor carried them, off-topic ones are thrown out, the best line on each page is marked, and the report is typed into place.
+
+### Corrective RAG
+
+Before anything is written, `runScreen` in `src/lib/agents.ts` reads the titles and drops papers that only share a word with the question. If too few are left, the Planner is told which terms failed and the search runs once more with different ones. If there is still nothing, Prova says so and lists the closest studies.
 
 To stay smooth, everything is sent to the graphics chip before the first frame, scroll handling does no layout work, and the scene watches its own frame rate and lowers its detail on slower devices.
 

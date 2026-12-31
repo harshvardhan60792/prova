@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import storyTitles from "@/data/story-titles.json";
-import type { PaperWorld } from "@/scene/PaperWorld";
+import type { Deed, PaperWorld } from "@/scene/PaperWorld";
 
 const STORY = Array.from({ length: 30 }, (_, i) => storyTitles[i % storyTitles.length]);
 
@@ -11,6 +11,7 @@ export class WorldHandle {
   private p = 0;
   private circling = false;
   private sheet = -1;
+  private hands = false;
   private scene: PaperWorld | null = null;
   go(p: number, jump = false) {
     this.p = p;
@@ -26,12 +27,24 @@ export class WorldHandle {
     this.sheet = i;
     this.scene?.read(i);
   }
+  /** Lets the cursors move the papers, from a clean start. */
+  setHands(on: boolean) {
+    this.hands = on;
+    this.scene?.setHands(on);
+  }
+  act(deed: Deed, i: number, to = 1) {
+    this.scene?.act(deed, i, to);
+  }
+  tip(i: number) {
+    return this.scene?.tip(i) ?? null;
+  }
   /** Where a paper is on screen, for anything drawn on top of it. */
   quad(i: number) {
     return this.scene?.quad(i) ?? null;
   }
   attach(scene: PaperWorld | null) {
     this.scene = scene;
+    scene?.setHands(this.hands);
     scene?.go(this.p, true);
     scene?.stir(this.circling);
     scene?.read(this.sheet);

@@ -21,7 +21,9 @@ const byline = (p: Paper) => [p.kind, p.journal ?? p.source, p.year].filter(Bool
 /** Shows the real papers one after another, and brings each forward in the scene. */
 function Showing({ items, world, ms }: { items: { paper: Paper; at: number; line?: string }[]; world: WorldHandle; ms: number }) {
   const { paper, at, line } = items[useTurn(ms) % items.length];
-  useEffect(() => world.read(at), [world, at]);
+  // While papers are still being carried to the wall, none of them is held up in front.
+  const front = line ? at : -1;
+  useEffect(() => world.read(front), [world, front]);
   useEffect(() => () => world.read(-1), [world]);
   return (
     <div className="showing" data-quote={line ? "" : undefined}>
@@ -37,7 +39,7 @@ function Showing({ items, world, ms }: { items: { paper: Paper; at: number; line
 /** The same scene as the home page, now showing the real papers of a real search. */
 export default function Working({ r, world, onCancel }: { r: Research; world: WorldHandle; onCancel: () => void }) {
   const best = useMemo(() => new Set(r.passages.map((p) => p.paperId)), [r.passages]);
-  const papers = useMemo(() => r.papers.slice(0, 30).map((paper, at) => ({ paper, at })), [r.papers]);
+  const papers = useMemo(() => r.papers.slice(0, 30).map((paper, at) => ({ paper, at })).filter(({ paper }) => !r.dropped.includes(paper.id)), [r.papers, r.dropped]);
 
   // One line from each chosen paper: the passage closest in meaning to the question.
   const lines = useMemo(() => {
@@ -59,9 +61,9 @@ export default function Working({ r, world, onCancel }: { r: Research; world: Wo
   const mine = r.papers.filter((p) => p.source === "Your PDF").length;
   const found = r.papers.length - mine;
   const say = {
-    plan: ["Planning your research", "Breaking your question into focused lines of enquiry."],
+    plan: r.wider ? ["Widening the search", "Trying the terms researchers use for this."] : ["Planning your research", "Breaking your question into focused lines of enquiry."],
     search: ["Searching the literature", "Querying arXiv and Europe PMC."],
-    read: [found ? `${found} studies found` : "Reading your documents", "Reading each one for the strongest evidence."],
+    read: [found ? `${found} studies found` : "Reading your documents", r.dropped.length ? `${r.dropped.length} off topic, set aside. Reading the rest.` : "Checking that each one fits your question."],
     write: ["Writing your report", `Drawing on ${r.passages.length} passages from ${best.size} ${best.size === 1 ? "source" : "sources"}.`],
   }[phase as "plan" | "search" | "read" | "write"] ?? ["", ""];
 
@@ -74,7 +76,6 @@ export default function Working({ r, world, onCancel }: { r: Research; world: Wo
         {phase === "search" && <ul>{r.plan.map((q, i) => <li key={q.id} style={{ animationDelay: `${i * 0.5}s` }}>{q.question}</li>)}</ul>}
         {phase === "read" && papers.length > 0 && <Showing key="read" items={papers} world={world} ms={2100} />}
         {phase === "write" && lines.length > 0 && <Showing key="write" items={lines} world={world} ms={4600} />}
-        <div className="steps-bar" aria-hidden="true" data-step={["plan", "search", "read", "write"].indexOf(phase)}><i /><i /><i /><i /></div>
         <button className="cancel" onClick={onCancel}>Cancel</button>
       </Glass>
     </main>
