@@ -2,7 +2,7 @@
 
 **[Open the live app](https://prova-nine-omega.vercel.app)**
 
-[![Watch the 21-second Prova video](docs/prova.jpg)](https://github.com/harshvardhan60792/prova/blob/main/docs/prova.mp4)
+[![Watch the 21-second Prova video](docs/prova.jpg)](https://prova-nine-omega.vercel.app/video.html)
 
 *Select the picture to watch the 21-second video. It replays a real report, sped up.*
 
