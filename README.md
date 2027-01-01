@@ -2,6 +2,10 @@
 
 **[Open the live app](https://prova-nine-omega.vercel.app)**
 
+[![Watch the 21-second Prova video](docs/prova.jpg)](https://github.com/harshvardhan60792/prova/blob/main/docs/prova.mp4)
+
+*Select the picture to watch the 21-second video. It replays a real report, sped up.*
+
 **Research you can verify.** Ask a question and get a clear answer from published studies, with every claim traced to its source. A second AI model tests each claim, and anything unsupported is shredded.
 
 AI models often state false things confidently. Prova limits the model to passages it has just looked up, makes it name a source for each claim, and has a second model check the first.
